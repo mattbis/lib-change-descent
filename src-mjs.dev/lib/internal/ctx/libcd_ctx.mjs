@@ -40,10 +40,25 @@ export function ctx_create(options= {}) {
     // 0.0 = cold (no change); 1.0 = hot / high entropy (heavy node modification)
     var change_graph_buffer= new Float32Array(graph_buckets)
 
+    var safe_active= Boolean(
+        arg_get_opt(opts, 'safe', false) ||
+        arg_get_opt(opts, 'Safe', false) ||
+        opts['+safe'] === true ||
+        opts['+Safe'] === true ||
+        (typeof profile === 'string' && /(?:^|\s)\+safe(?:\s|$)/i.test(profile))
+    )
+    if (opts['-safe'] === true || opts['-Safe'] === true || (typeof profile === 'string' && /(?:^|\s)-safe(?:\s|$)/i.test(profile))) {
+        safe_active= false
+    }
+
     var ctx= {
         profile: profile,
         max_retries: max_retries,
         abort_flag: false,
+        safe: safe_active,
+        self_check_1_done: false,
+        self_check_1_result: null,
+        rescues: [],
         time_mask: time_mask,
         created_ts: Date.now(),
         last_maintenance_ts: Date.now(),

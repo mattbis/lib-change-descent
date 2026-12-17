@@ -172,6 +172,18 @@ export function arg_parse_profile(profile_arg= '+bg', options= {}) {
         parsed_opts['+session']= true
     }
 
+    var safe= Boolean(arg_get_opt(parsed_opts, 'safe', false) || arg_get_opt(parsed_opts, 'Safe', false))
+    if (parsed_opts['-safe'] === true || parsed_opts['-Safe'] === true || /(?:^|\s)-safe(?:\s|$)/i.test(profile_str)) {
+        safe= false
+    } else if (parsed_opts['+safe'] === true || parsed_opts['+Safe'] === true || /(?:^|\s)\+safe(?:\s|$)/i.test(profile_str)) {
+        safe= true
+    }
+    if (safe) {
+        parsed_opts.safe= true
+        parsed_opts['+safe']= true
+        parsed_opts['+Safe']= true
+    }
+
     var yield_ms= 10
     if (nolimits) {
         yield_ms= 0
@@ -192,6 +204,7 @@ export function arg_parse_profile(profile_arg= '+bg', options= {}) {
         nolimits: nolimits,
         gate: gate,
         session: session,
+        safe: safe,
         yield_ms: yield_ms,
         options: parsed_opts
     })
@@ -225,16 +238,20 @@ export function arg_parse_cli(args= []) {
             }
         } else if (arg.startsWith("+") && arg.length > 1) {
             var key= arg.slice(1)
+            var lower_key= key.toLowerCase()
             options[arg]= true
             options[key]= true
+            if (lower_key !== key) options[lower_key]= true
             if (key === 'bg') options.fg= false
             if (key === 'fg') options.bg= false
             profiles.push(arg)
         } else if (arg.startsWith("-") && arg.length > 1 && !arg.startsWith("--")) {
             var key= arg.slice(1)
-            if (key === 'bg' || key === 'fg' || key === 'start' || key === 'session' || key === 'resident' || key === 'nolimits' || key.startsWith('profile')) {
+            var lower_key= key.toLowerCase()
+            if (key === 'bg' || key === 'fg' || key === 'start' || key === 'session' || key === 'resident' || key === 'nolimits' || lower_key === 'safe' || key.startsWith('profile')) {
                 options[arg]= true
                 options[key]= false
+                if (lower_key !== key) options[lower_key]= false
                 if (key === 'bg') options.fg= true
                 if (key === 'fg') options.bg= true
                 profiles.push(arg)

@@ -3,6 +3,8 @@
 // 2p
 import { run_pre_op_check, run_self_check } from '../self_check/libcd_self_check.mjs'
 import { arg_get_opt } from '../../arg/libcd_arg.mjs'
+import { post } from '../imut_log/libcd_imut_log.mjs'
+import { make_entry } from '../imut_log/libcd_imut_log_entry.mjs'
 
 // factors of mod controlled micro pause.... 
 export const libcd_micro_pause= Object.freeze({
@@ -47,13 +49,53 @@ export const libcd_micro_pause= Object.freeze({
 })
 
 /**
+ * checks whether `+Safe` / `+safe` rescue mode is active on the context or options.
+ */
+export function operation_is_safe(ctx, options= {}) {
+    var opts= options || {}
+    if (arg_get_opt(opts, 'safe', false) === true || arg_get_opt(opts, 'Safe', false) === true || opts['+safe'] === true || opts['+Safe'] === true) {
+        return true
+    }
+    if (ctx && typeof ctx === 'object') {
+        if (ctx.safe === true || ctx['+safe'] === true || ctx['+Safe'] === true) {
+            return true
+        }
+        if (typeof ctx.profile === 'string' && /(?:^|\s)\+safe(?:\s|$)/i.test(ctx.profile)) {
+            return true
+        }
+    }
+    return false
+}
+
+/**
+ * records and rescues a failed operation step when `+Safe` is active so resident loops survive transient OS/volume faults.
+ */
+export function operation_rescue_step(ctx, err, attempt, step, step_idx= 0) {
+    var record= {
+        step: (step && step.name) ? step.name : String(step_idx),
+        error: (err && err.message) ? err.message : String(err),
+        code: (err && err.code) ? err.code : 'ERR_OP',
+        attempt: attempt,
+        ts: Date.now()
+    }
+    if (ctx && Array.isArray(ctx.rescues)) {
+        ctx.rescues.push(record)
+    }
+    post(make_entry('OP_RESCUE', 'STEP_RESCUED', record))
+    return record
+}
+
+/**
  * execute an operation or composed pipeline of sub-operations using thisArg (ctx)
- * wraps steps inside try {} catch {} and delegates to operation_retry_step on failure
+ * wraps steps inside try {} catch {} and delegates to operation_retry_step on failure.
+ * When `+Safe` is active, exhausted steps are rescued into `ctx.rescues` and `imut_log` instead of crashing.
  */
 export async function operation_run_pipeline(ctx, steps_or_fn, options= {}) {
     var opts= options || {}
     var steps= Array.isArray(steps_or_fn) ? steps_or_fn : [steps_or_fn]
     var max_retries= arg_get_opt(opts, 'max_retries', arg_get_opt(ctx, 'max_retries', 3)) || 3
+    var safe_mode= operation_is_safe(ctx, opts)
+    var rescued_steps= []
 
     if (arg_get_opt(opts, 'skip_pre_check', false) !== true) {
         if (ctx) run_pre_op_check(ctx)
@@ -71,6 +113,12 @@ export async function operation_run_pipeline(ctx, steps_or_fn, options= {}) {
             } catch (err) {
                 attempt++
                 if (attempt > max_retries) {
+                    if (safe_mode) {
+                        var rescue= operation_rescue_step(ctx, err, attempt, step, i)
+                        rescued_steps.push(rescue)
+                        success= true
+                        break
+                    }
                     throw new Error(`[OP_EXHAUSTED]: step ${step.name || i} failed after ${max_retries} retries: ${err.message}`)
                 }
                 await operation_retry_step(ctx, err, attempt, step)
@@ -85,6 +133,13 @@ export async function operation_run_pipeline(ctx, steps_or_fn, options= {}) {
 
     if (arg_get_opt(opts, 'skip_post_check', false) !== true) {
         if (ctx) run_self_check(ctx)
+    }
+
+    return {
+        status: rescued_steps.length > 0 ? 'rescued' : 'completed',
+        safe: safe_mode,
+        steps_executed: steps.length,
+        rescued_steps: rescued_steps
     }
 }
 

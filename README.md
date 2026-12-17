@@ -38,8 +38,10 @@ Specialised zero-allocation library for tracking disk and volume change descent 
 Requires Node.js (`type: "module"`, zero runtime `node_modules` dependencies):
 
 ```powershell
-# Run the behavioral self-check & invariant suite (`node --test`)
+# Run the behavioral self-check & invariant suites (`node --test`)
 npm run self_check
+npm run self_check:1
+npm run self_check:safe
 
 # Run local bootstrapper / network & prototype lockdown generator
 npm run local
