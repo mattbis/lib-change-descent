@@ -2,7 +2,44 @@ import test from "node:test"
 import assert from "node:assert"
 import { invariant } from "../libcd_invariant.mjs"
 import { run_self_check, run_pre_op_check } from "../internal/self_check/libcd_self_check.mjs"
-import { node_create_accessor, NODE_STRIDE } from "../node/libcd_struct_offset_manager.0.mjs"
+import {
+  node_create_accessor,
+  node_accessor,
+  node_create_paged_accessor,
+  node_pool_create,
+  node_pool_alloc,
+  node_pool_cursor,
+  NODE_STRIDE
+} from "../node/libcd_struct_offset_manager.0.mjs"
+import {
+  stringheap_create,
+  stringheap_intern_bytes,
+  stringheap_intern_utf8,
+  stringheap_slice,
+  stringheap_equals,
+  stringheap_compare_offsets,
+  stringheap_decode_edge,
+  stringheap_used_bytes,
+  libcd_StringHeap
+} from "../node/libcd_string_heap.mjs"
+import {
+  node_id,
+  node_hash_i31,
+  node_hash_fast32,
+  node_hash_equals
+} from "../node/libcd_node_hash.mjs"
+import { verify_string_heap } from "../diag/libcd_debug_string_heap.mjs"
+import {
+  LIBCD_HEADER_SIZE,
+  LIBCD_MAGIC,
+  LIBCD_IMPRINT_MAGIC,
+  LIBCD_JOURNAL_MAGIC,
+  LIBCD_CONSTANTS_VERSION,
+  constants_version,
+  constants_has_version,
+  constants_get,
+  constants_resolve
+} from "../../config/libcd_constants.mjs"
 
 // 0. check db & storage primitives self-check orchestration
 test("libcd_self_check: pre_op_check and run_self_check orchestration", () => {
@@ -12,8 +49,8 @@ test("libcd_self_check: pre_op_check and run_self_check orchestration", () => {
     i32_view: new Int32Array(NODE_STRIDE / 4),
     string_heap: { byte_length: 1024 },
   }
-  // Set valid canary (0xAA) at offset 31 so integrity check passes
-  dummy_buffer.u8_view[31] = 0xAA
+  // Set valid canary (0xAA) at offset 3 so integrity check passes
+  dummy_buffer.u8_view[3] = 0xAA
 
   const ctx = {
     buffer: dummy_buffer,
@@ -58,9 +95,10 @@ test("libcd_self_check: zero-GC SharedArrayBuffer node struct accessors", () => 
 
 
 
-  // 5. Set canary at offset 31 for full buffer integrity verification
+  // 5. Set canary at offset 3 for full buffer integrity verification (non-overlapping with Float64 Size at 24..31)
   const u8_view = new Uint8Array(sab)
-  u8_view[node_id * NODE_STRIDE + 31] = CANARY_VAL
+  u8_view[node_id * NODE_STRIDE + 3] = CANARY_VAL
+  assert.strictEqual(accessor.get_size(node_id), 4096.5, "Canary must not corrupt Float64 size")
 
   // Run integrity check over this buffer
   const integrity_ctx = {
@@ -70,7 +108,7 @@ test("libcd_self_check: zero-GC SharedArrayBuffer node struct accessors", () => 
     string_heap: { byte_length: 1024 },
   }
   // Also set canary for node 0
-  u8_view[31] = CANARY_VAL
+  u8_view[3] = CANARY_VAL
 
   assert.doesNotThrow(() => {
     run_self_check({ buffer: integrity_ctx })
@@ -98,7 +136,7 @@ test("libcd_operation: composed operation pipelines, retry boundaries, and micro
     i32_view: new Int32Array(NODE_STRIDE / 4),
     string_heap: { byte_length: 1024 },
   }
-  dummy_buffer.u8_view[31] = 0xAA
+  dummy_buffer.u8_view[3] = 0xAA
 
   var ctx = {
     profile: "-nolimits", // 0ms yields for fast test execution
@@ -767,6 +805,125 @@ test("LibCdSession & libcd_session: +session profile detection, context switchin
   var restored_default = sess.context_switch("default")
   assert.strictEqual(sess.active_context_id, "default")
   assert.strictEqual(restored_default.session.last_checkpoint_ts, chk.ts, "Original session checkpoint preserved intact across switch")
+})
+
+test("libcd_string_heap & libcd_node_hash: zero-GC binary interning, rehash, and BLAKE3 node_id", () => {
+  // 1. Raw byte interning & deduplication without TextDecoder
+  var sh= new libcd_StringHeap(4096, { initial_slots: 16 })
+  var bytes_a= new TextEncoder().encode("assets/textures/rock_01.dds")
+  var bytes_b= new TextEncoder().encode("assets/textures/rock_02.dds")
+  var bytes_a_dup= new Uint8Array(bytes_a)
+
+  var ptr_a= sh.intern_bytes(bytes_a)
+  var ptr_b= sh.intern_bytes(bytes_b)
+  var ptr_a_dup= sh.intern_bytes(bytes_a_dup)
+
+  assert.strictEqual(ptr_a, 0, "First interned string starts at offset 0")
+  assert.strictEqual(ptr_a_dup, ptr_a, "Duplicate binary slice reuses exact interned offset")
+  assert.notStrictEqual(ptr_b, ptr_a, "Distinct binary slice gets new offset")
+  assert.strictEqual(sh.equals(ptr_a, bytes_a_dup), true)
+  assert.strictEqual(sh.equals(ptr_b, bytes_a), false)
+  assert.strictEqual(sh.compare_offsets(ptr_a, ptr_a_dup), true)
+  assert.strictEqual(sh.compare_offsets(ptr_a, ptr_b), false)
+  assert.strictEqual(sh.decode_edge(ptr_a), "assets/textures/rock_01.dds")
+
+  // 2. Trigger open-addressed hash table rehash across many entries
+  var i= 0
+  while (i < 40) {
+    var off= sh.intern_utf8(`dir_${i}/item_${i}.bin`)
+    assert.strictEqual(sh.intern_utf8(`dir_${i}/item_${i}.bin`), off)
+    i= i + 1
+  }
+  assert.strictEqual(sh.used_bytes() > 0, true)
+
+  // 3. BLAKE3 node_id & fast32 hashing over raw slices and node bundles
+  var digest_1= node_id(bytes_a)
+  var digest_2= node_id(bytes_a_dup)
+  var digest_3= node_id(bytes_b)
+  assert.strictEqual(digest_1 instanceof Uint8Array, true)
+  assert.strictEqual(digest_1.length, 32, "BLAKE3 returns 32-byte Uint8Array digest")
+  assert.strictEqual(node_hash_equals(digest_1, digest_2), true)
+  assert.strictEqual(node_hash_equals(digest_1, digest_3), false)
+
+  var bundle_digest= node_id({ parent_id: 0, flags: 0x05, size: 4096, m_time: 1700000000, name_bytes: bytes_a })
+  var bundle_digest_changed= node_id({ parent_id: 0, flags: 0x05, size: 4097, m_time: 1700000000, name_bytes: bytes_a })
+  assert.strictEqual(node_hash_equals(bundle_digest, bundle_digest_changed), false)
+
+  var h_i31= node_hash_i31(bytes_a)
+  assert.strictEqual(h_i31 >= 0 && h_i31 <= 0x7fffffff, true, "hash_ptr i31 stays non-negative")
+  assert.strictEqual(node_hash_fast32(bytes_a), node_hash_fast32(bytes_a_dup))
+})
+
+test("libcd_struct_offset_manager: multi-page node_pool, node_accessor routing, and string_heap integrity", () => {
+  // Use page_shift=2 (4 nodes per SharedArrayBuffer page) to exercise multi-page allocation
+  var heap= stringheap_create(8192)
+  var pool= node_pool_create({ page_shift: 2, initial_pages: 1, string_heap: heap })
+  assert.strictEqual(pool.pages.length, 1)
+
+  var names= [
+    "root", "alpha", "beta", "gamma",
+    "delta", "epsilon", "zeta", "eta",
+    "theta", "iota"
+  ]
+
+  var n= 0
+  while (n < names.length) {
+    var id= node_pool_alloc(pool)
+    assert.strictEqual(id, n)
+    var name_ptr= stringheap_intern_utf8(heap, names[n])
+    var hash_i31= node_hash_i31(stringheap_slice(heap, name_ptr))
+    pool.accessor.set_flags(id, (n === 0) ? 0x01 : 0x02)
+    pool.accessor.set_parent(id, (n === 0) ? 0 : n - 1)
+    pool.accessor.set_name_ptr(id, name_ptr)
+    pool.accessor.set_hash_ptr(id, hash_i31)
+    pool.accessor.set_m_time(id, 1700000000 + n)
+    pool.accessor.set_size(id, n * 512.25)
+    n= n + 1
+  }
+
+  // 10 nodes across 4-node pages requires 3 pages (0..3, 4..7, 8..11)
+  assert.strictEqual(pool.pages.length, 3)
+  assert.strictEqual(node_pool_cursor(pool), 10)
+
+  // Verify node_accessor resolves global node_id=9 -> page 2, local_id 1
+  var resolved= node_accessor(9, pool.pages, pool.page_shift)
+  assert.strictEqual(resolved.page_idx, 2)
+  assert.strictEqual(resolved.local_id, 1)
+  assert.strictEqual(resolved.accessor.get_size(resolved.local_id), 9 * 512.25)
+  assert.strictEqual(stringheap_decode_edge(heap, pool.accessor.get_name_ptr(9)), "iota")
+
+  // Verify multi-page buffer integrity check passes
+  assert.doesNotThrow(() => {
+    run_self_check({ buffer: pool })
+  })
+
+  // Verify single-page compatibility with verify_string_heap on page 0 (4 nodes)
+  assert.strictEqual(verify_string_heap(pool.pages[0], heap.sab, 4), true)
+})
+
+test("libcd_constants: versioned constants registry, frozen v0 table, and null-prototype override resolution", () => {
+  assert.strictEqual(constants_version(), 0)
+  assert.strictEqual(LIBCD_CONSTANTS_VERSION, 0)
+  assert.strictEqual(constants_has_version(0), true)
+  assert.strictEqual(constants_has_version(99), false)
+
+  var v0= constants_get(0)
+  assert.strictEqual(Object.isFrozen(v0), true)
+  assert.strictEqual(v0.header_size, LIBCD_HEADER_SIZE)
+  assert.strictEqual(v0.magic, LIBCD_MAGIC)
+  assert.strictEqual(v0.imprint_magic, LIBCD_IMPRINT_MAGIC)
+  assert.strictEqual(v0.journal_magic, LIBCD_JOURNAL_MAGIC)
+  assert.strictEqual(constants_get(0, "journal_magic"), 0xCDCD)
+
+  var layered= constants_resolve({ magic: "LKMAN002", __proto__: { polluted: true }, unknown_key: 123 }, 0)
+  assert.strictEqual(Object.getPrototypeOf(layered), null, "Resolved constants use null prototype")
+  assert.strictEqual(Object.isFrozen(layered), true)
+  assert.strictEqual(layered.magic, "LKMAN002")
+  assert.strictEqual(layered.header_size, 64)
+  assert.strictEqual(layered.unknown_key, undefined, "Unknown keys are ignored during override resolution")
+  assert.strictEqual(v0.magic, "LKMAN001", "Base v0 table remains immutable")
+
+  assert.throws(() => constants_get(99), /UNKNOWN_CONSTANTS_VERSION/)
 })
 
 

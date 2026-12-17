@@ -53,7 +53,7 @@ When dealing with a low-level, zero-GC binary architecture in JavaScript, unders
 All JS numbers are 64-bit IEEE 754 floats (`Float64`), but bitwise operators (`&`, `|`, `^`, `~`, `<<`, `>>`, `>>>`) immediately coerce operands to **32-bit signed integers**:
 
 ```javascript
-let flag = 0b10000000_00000000_00000000_00000000 // Exceeds signed 32-bit max
+var flag= 0b10000000_00000000_00000000_00000000 // Exceeds signed 32-bit max
 console.log(flag | 0) // Output: -2147483648 (Silent coercion to negative)
 ```
 

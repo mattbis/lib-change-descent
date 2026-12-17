@@ -34,8 +34,8 @@ This is the single canonical roadmap for `lib-change-descent` (`0.0.1`), unifyin
 - [x] **Shared Memory Accessors (`node_buffer`):** `node_create_accessor` (`src-mjs.dev/lib/node/libcd_struct_offset_manager.0.mjs`) reading/writing 32-byte `NODE_STRIDE` structs in `SharedArrayBuffer` via `Atomics` (`u8_view`, `i32_view`, `bi64_view`).
 - [x] **Cache-Line Padding for Control Buffers:** `CONTROL_SLOT_SIZE = 64` bytes per worker slot in `control_buffer` to prevent false sharing across polling workers.
 - [x] **`libcd_self_check.0.mjs` & Invariant Verification:** Behavioral verification suite (`npm run self_check`) validating buffers, Vole Masks, security invariants, sessions, and executor orchestration.
-- [ ] **Interned `string_heap` & Page Allocator Wiring:** Store and compare raw UTF-8 byte offsets (`offset`, `length`) in `string_heap` without invoking `TextDecoder`, and complete multi-page `node_accessor` indexing.
-- [ ] **BLAKE3 Node ID Routine:** Implement `node_id()` (`src-mjs.dev/lib/node/libcd_node_hash.mjs`) using vendored `@huggingface/blake3-wasm` (or an optimized first-order binary routine) directly over `Uint8Array` slices.
+- [x] **Interned `string_heap` & Page Allocator Wiring:** `libcd_string_heap.mjs` (`stringheap_intern_bytes`, `libcd_StringHeap`) stores/compares null-terminated UTF-8 byte slices in `SharedArrayBuffer` with open-addressed TypedArray deduplication (zero `TextDecoder` on hot paths), and `libcd_struct_offset_manager.0.mjs` provides cached multi-page `node_accessor`, `node_create_paged_accessor`, and `node_pool_*` allocation.
+- [x] **BLAKE3 Node ID Routine:** `node_id()`, `node_hash_i31()`, `node_hash_equals()`, and `node_hash_fast32()` implemented in `src-mjs.dev/lib/node/libcd_node_hash.mjs` using vendored `@huggingface/blake3-wasm` directly over `Uint8Array` slices.
 
 ---
 
@@ -70,7 +70,7 @@ This is the single canonical roadmap for `lib-change-descent` (`0.0.1`), unifyin
 - [ ] **Dual Surface Tree-Shaking Verification:** Verify bundling standalone functional primitives (`dispatch_start_scan.call(ctx)`) strips `DiskWorkerClient` / `DiskWorkerRuntime` class wrappers.
 - [ ] **Dynamic Function Composition ("The String Trick with Context"):** Implement `new Function('ctx', ...)` pipeline compilation in `libcd_operation.mjs` so filter checks, offset reads, and hashing compile into flat monomorphic loops without per-step call frames (see [doc/.ai/DESIGN_MOMENTUM.md](.ai/DESIGN_MOMENTUM.md)).
 - [ ] **Immutable Manifest Storage (`libcd_imut_log_worker.mjs`):** Wire `FLUSH_THRESHOLD`, worker `DRAIN` posts (`libcd_DiskWorkerRuntime.mjs`), and append-only binary frame persistence in `var/`.
-- [ ] **Schema-Generated Configuration & CLI Flags:** Consolidate `etc/` and `config/` schemas, retention aging defaults (e.g., 30d / 3m / 1y / 3y / 25y compression lifecycle), and `--verbose 0..5` / `--debug 0..5` / `--severity` flags.
+- [ ] **Schema-Generated Configuration & CLI Flags:** Consolidate `etc/` and `config/` schemas atop the versioned constants router (`libcd_constants.mjs` / `libcd_constants.0.mjs`), retention aging defaults (e.g., 30d / 3m / 1y / 3y / 25y compression lifecycle), and `--verbose 0..5` / `--debug 0..5` / `--severity` flags.
 - [ ] **Benchmarking & Stress Testing:** Benchmark memory allocation, GC pressure, and scan throughput against `chokidar` and `node:fs` across 1,000,000+ simulated filesystem nodes.
 
 ---

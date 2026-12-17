@@ -1,8 +1,9 @@
 /**
  * SCHEMA DEFINITION (32 Bytes per Node)
  * 
- * 0: Flags (Uint8) 
- * 1-3: Reserved/Padding
+ * 0: Flags (Uint8)
+ * 1-2: Reserved/Padding
+ * 3: Canary (Uint8, 0xAA)
  * 4: ParentId (Int32)
  * 8: NamePointer (Int32)
  * 12: HashPointer (Int32)

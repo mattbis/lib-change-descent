@@ -128,7 +128,7 @@ CLI output *is* the user-facing log when running interactively. Third-party or a
 - **Zero Runtime Error Expectation:** This library operates directly on `SharedArrayBuffer` pools and filesystem mechanics. Traditional unit tests that assert an error *throws* are discouraged — if a low-level memory operation throws, state is corrupted or the system is broken.
 - **Behavioral Verification:** Tests allocate shared memory pages, run real or simulated workflows (`node --test` via `npm run self_check`), and assert that node strides, hashes, Vole Masks, security boundaries, and DB/session manifests match reality without drift or exceptions.
 - **Invariants vs. Operations:**
-  - `libcd_invariant.mjs` and `assert_*` modules (`run_pre_op_check`, `run_self_check`, `assert_alignment`, `_run_full_buffer_integrity_check`) guard memory layout and stride canaries (`0xAA` at stride offset 31) during dev/alpha (`-D __LIBCD_DEV__`) — halts immediately on canary corruption or out-of-bounds drift.
+  - `libcd_invariant.mjs` and `assert_*` modules (`run_pre_op_check`, `run_self_check`, `assert_alignment`, `_run_full_buffer_integrity_check`) guard memory layout and stride canaries (`0xAA` at reserved stride byte 3) during dev/alpha (`-D __LIBCD_DEV__`) — halts immediately on canary corruption or out-of-bounds drift.
   - Operation pipelines (`libcd_operation.mjs`) execute inside `try { ... } catch` boundaries with automatic `retry()` and `libcd_micro_pause` yields so transient OS I/O contention recovers gracefully.
 
 ---
