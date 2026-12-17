@@ -44,7 +44,7 @@ export const LIBCD_VOLE_MASK= Object.freeze({
     activity: Object.freeze({
         missing: 0x01,
         present: 0x02,
-        busy: 0x1e,       // 2 + (4 | 8 | 16) -> present + (read | write | maintain) per vole_mask_structure.md
+        busy: 0x1e,       // 2 + (4 | 8 | 16) -> present + (read | write | maintain) per doc/volume.md
         read: 0x04,
         write: 0x08,
         maintain: 0x10

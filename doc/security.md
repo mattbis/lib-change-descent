@@ -1,4 +1,18 @@
-# lib-change-descent : Security & Resident Process Protection Manifest
+# `lib-change-descent` : Security & Resident Process Protection Manifest
+
+## Jump Table
+
+| Section | Focus |
+| :--- | :--- |
+| [1. Static Dependencies & Composable Security](#1-static-dependencies-assumed-savvy-environments--composable-security) | `1p/2p` zero supply chain, savvy environment, Build Modifiers |
+| [2. Threat Model: Prototype Pollution](#2-threat-model-resident-process-prototype-pollution) | Resident memory persistence across 21 volumes |
+| [3. Data-Oriented Advantage](#3-the-data-oriented-advantage-typedarrays-are-immune) | `SharedArrayBuffer` / `TypedArray` immunity |
+| [4. Pure MJS Mitigations](#4-pure-mjs-mitigations-implemented-across-src-mjsdev) | `Object.create(null)`, `Map`, `arg_get_opt`, `Object.freeze` |
+| [5. Native Mitigations vs. Post-Build AST Tools](#5-why-native-mitigations-win-over-post-build-hardening-babelswc) | Why native source discipline beats Babel/SWC rewrites |
+| [6. `var` & `--frozen-intrinsics`](#6-why-var-is-safe--why-we-keep-code-lockdown-with-boot-time---frozen-intrinsics) | Zero TDZ in ESM + V8 boot-time prototype freeze |
+| [7. MJS ↔ Zig Boundary Security](#7-mjs-leftrightarrow-zig-boundary-security--seamless-fallback-architecture) | `0xCDCD` magic frames, string-bomb protection, IPC handshake, MJS fallback |
+
+---
 
 ## 1. Static Dependencies, Assumed Savvy Environments & Composable Security
 
@@ -12,7 +26,7 @@ Instead of wrapping every internal hot path in defensive guards against hostile 
 Given the core operational nature of this library—executing unified system processes (`wmic`, `netsh advfirewall`), managing resident subprocesses, and dynamically modifying runtime process arguments (`+gate` verification)—we intentionally **curtail redundant defensive security overhead** inside hot engine loops where zero-GC, C-like speed is paramount.
 
 ### Composable Security & Build Modifiers
-Rather than baking heavy runtime security checks directly into our low-level data accessors (`NODE_STRIDE` / struct offsets), we separate **Core Execution Constructs** from **Layered Security Protections** (detailed in **[composable_architecture.md](composable_architecture.md)**):
+Rather than baking heavy runtime security checks directly into our low-level data accessors (`NODE_STRIDE` / struct offsets), we separate **Core Execution Constructs** from **Layered Security Protections** (detailed in **[.ai/DESIGN_MOMENTUM.md](.ai/DESIGN_MOMENTUM.md#5-dynamic-function-composition-the-string-trick-with-context)**):
 * **Core Constructs (`Dynamic Function Composition / String Trick`):** Pure, unboxed, monomorphic functional blocks compiled dynamically via `new Function('ctx', ...)` to eliminate intermediate stack frames and context switching costs.
 * **Build Modifiers (`var/build` & Higher-Order Wrappers):** When deploying across untrusted boundaries or bundling resident isolates, a **Build Modifier** dynamically composes and layers security features on top of the core constructs (e.g., injecting `esbuild` global freeze banners, minifying/obfuscating gated bundles, applying WFP ring-0 network isolation wrappers, enforcing boundary object sealing, and verifying internal AST pathway fingerprints via `gate_verify_bundle_integrity` right when `npm run local` boots).
 

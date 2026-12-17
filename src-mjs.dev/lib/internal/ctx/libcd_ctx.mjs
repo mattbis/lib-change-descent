@@ -20,7 +20,7 @@ export const LIBCD_CTX_DEFAULT= Object.freeze({
     change_graph_buckets: 1024,   // default number of scalar entropy buckets for visual output
     max_retries: 3,
     default_profile: '+bg',
-    default_time_mask: 0x10       // 3 years default config init per vole_mask_structure.md
+    default_time_mask: 0x10       // 3 years default config init per doc/volume.md
 })
 
 /**

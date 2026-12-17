@@ -28,7 +28,7 @@ export function gen_lockdown_script(options= {}) {
     }
 
     if (target === 'osx' || target === 'darwin') {
-        throw new Error('[LOCKDOWN] OSX/Darwin target is not supported (`doc/maintainer/guard_and_promotion.md`).')
+        throw new Error('[LOCKDOWN] OSX/Darwin target is not supported (`doc/MAINTAINER.md`).')
     }
 
     if (target === 'windows' || target === 'win32') {

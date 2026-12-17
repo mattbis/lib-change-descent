@@ -1,96 +1,138 @@
-# library structure
+# Library Structure, Channels, Logging & Testing (`lib-change-descent`)
+
+## Jump Table
+
+| Section | Focus |
+| :--- | :--- |
+| [Repository Layout & Channels](#repository-layout--channels) | `.dev`, `.main`, `.testing`, `mjs` vs `zig` separation, commit rules |
+| [Module Map & Design Notes](#module-map--design-notes) | Directory responsibilities, `etc/release`, `node`, `session`, `tool/descend` |
+| [Naming & Import Discipline (`1p`/`2p`/`3p`)](#naming--import-discipline-1p2p3p) | Space-prefixed functions, import categorization, vendored BLAKE3 WASM |
+| [Configuration, Retention & CLI Flags](#configuration-retention--cli-flags) | Configurable root paths, retention aging, `--verbose`/`--debug` |
+| [Logging Architecture](#logging-architecture) | `chalkpack`/console, `imut_log` immutable manifest, user logs, `+send_debug` |
+| [Behavioral Testing & Invariant Philosophy](#behavioral-testing--invariant-philosophy) | `node --test`, zero runtime error expectation, canaries (`0xAA`), `self_check` |
+| [OS Journal & Concurrency](#os-journal--concurrency) | Threaded non-locking USN/`fanotify` workers over `SharedArrayBuffer` |
+
+---
+
+## Repository Layout & Channels
 
 ```text
 lib-change-descent/
-├── libcd_surface_class.mjs            # Primary JS entry point (Facade)
-├── libcd_engine.mjs                     # Core Pipeline Orchestrator (JS)
-├── libcd_interface.mjs                  # Abstract Interface Definition (JS)
-├── src-mjs.dev/                         # Active Development (MJS)
-│   ├── libcd_context.mjs                # Context & Pipeline Management
-│   ├── libcd_operation.mjs              # Operation Definition & Registry
-│   └── ...                              # Development Modules
-├── src-zig.dev/                         # Active Development (Zig)
-│   └── ...                              # Zig Modules
-├── src-mjs.main/                        # Production (MJS)
-├── src-zig.main/                        # Production (Zig)
-├── src-mjs.testing/                     # Testing (MJS)
-├── src-zig.testing/                     # Testing (Zig)
-├── doc/
-│   ├── LIB_STRUCTURE.md                 # Library Structure & Architecture
-│   ├── CODE_STYLE.md                    # Coding Standards
-│   ├── mjs_bitwise_quirks.md            # JavaScript Bitwise Quirks
-│   └── os_journal.md                    # OS Journaling (USN/Fanotify)
-├── 3p/                                  # Third-Party Libraries
-├── bin/                                 # Executable Binaries
-└── package.json
+├── README.md                              # Project overview & documentation jump table
+├── GEMINI.md / AGENTS.md                  # AI jump table & redirect
+├── build.zig / build.zig.zon              # Zig build manifest (libcd-journal)
+├── package.json                           # Scripts (self_check, local, lockdown, dev, lint)
+├── local/                                 # Maintainer tooling (guard, firewall, net lockdown, sh/)
+├── doc/                                   # Canonical project & AI documentation
+├── src-mjs.dev/                           # Active development (MJS)
+│   ├── config/                            # Constants & configuration precedence
+│   ├── etc/release/                       # Release-level filters, config & magic numbers
+│   ├── lib/                               # Core modules (arg, host, internal, node, os, render, runtime, schema, session, storage, test, vfs, worker)
+│   ├── log/                               # Logging interface
+│   ├── main/                              # Primary entrypoints (_main_resident, _main_standalone)
+│   ├── tool/descend/                      # Descent inspection CLI tooling
+│   └── 3p/                                # Vendored third-party packages (blake3-wasm)
+├── src-zig.dev/                           # Active development (Zig)
+├── src-mjs.main/                          # Production channel (MJS) — guard-gated
+├── src-zig.main/                          # Production channel (Zig) — guard-gated
+├── src-mjs.testing/                       # Testing channel (MJS)
+└── src-zig.testing/                       # Testing channel (Zig)
 ```
 
-## project channels (.dev / .main / .testing)
+### Channel Rules (`.dev` / `.main` / `.testing`)
 
-- in this project we strictly organize source code and verification harnesses into dedicated channels...
-- `src-mjs.dev` / `src-zig.dev`: active development, prototypes, and fast iteration implementations...
+- **`src-mjs.dev` / `src-zig.dev`:** Active development, prototypes, and fast iteration.
+- **`src-mjs.main` / `src-zig.main`:** Stable, hardened, production-ready modules. Direct commits to `main` or `.main` / `.testing` channels are **forbidden** outside the guarded promotion workflow (`doc/MAINTAINER.md`).
+- **`src-mjs.testing` / `src-zig.testing`:** Dedicated verification harnesses, behavioral tests, and invariant check suites.
+- Keep language concerns separated across `mjs` and `zig` channels.
 
-note the main branch is forbidden for direct commits and result in ban
+---
 
-- `src-mjs.main` / `src-zig.main`: stable, hardened, production-ready modules...
-- `src-mjs.testing` / `src-zig.testing`: dedicated verification harnesses, behavioral tests, and invariant check suites...
-- keep language concerns separated across `mjs` and `zig` channels...
+## Module Map & Design Notes
 
-## space-prefixed function naming (`volume_imprint`, `volume_has_mask`)
+Notes consolidated from internal module stubs:
 
-- functions exported within a module/space must be named or prefixed after their space/path within the library...
-- for example in `libcd_volume.mjs`, functions must be named `volume_imprint`, `volume_has_mask`, `volume_add_mask`, `volume_clear_mask` instead of broad names like `clear_mask` or generic `imprint`...
-- this makes every function globally distinct, uniformly searchable (`grep`), and easily traceable to its exact library coordinate across hot paths and dual surface class wrappers...
+- **`src-mjs.dev/`:** Initial and actively maintained pure Node.js implementation.
+- **`src-mjs.dev/etc/release/`:** Release configuration that prevents unnecessary/sensitive OS paths from being probed. Must act as a "good citizen" (avoiding patterns that trip endpoint security) while allowing user config layers in precedence order to skip unwanted paths via connected apps.
+- **`src-mjs.dev/lib/` (Hardware Skepticism):** No construct may assume a drive is what the motherboard or controller claims it is — controllers routinely misreport HDDs as SSDs.
+- **`src-mjs.dev/lib/node/`:** A node (`AbstractNode` / `Node` / `NODE_STRIDE`) is intentionally abstract; here it targets the filesystem, but the memory layout and hashing logic remain reusable.
+- **`src-mjs.dev/lib/session/`:** Re-establishes the parallel, resumable session model where `ctx` is the runtime data blob. Sessions track in-flight work so abrupt process termination can stop corruption and resume operations safely without requiring strict global ordering for most ops.
+- **`src-mjs.dev/tool/descend/`:** CLI tool to inspect and descend recorded state ("what happened").
+- **`src-mjs.dev/lib/internal/op/`:** Operation pipeline engine — executes only the steps required (`async`, `worker`, `sync`) bound via `ctx` (`host_id()` / `computer_id()` optimization opportunities noted).
 
-## runtime operation
+---
 
-- it executes a function that is the current operation, some stuff happens in order, sections then are async, worker, sync and just the calls that are needed... they are compiled, when one of the entry function triggers a cycle, and the lifecycle... keep this in mind , and how lib/internal/operation is changed .... TODO (matt): given a host_id() and a computer_id() it should be possible in context of path and stuff to optimise... possible? 
+## Naming & Import Discipline (`1p`/`2p`/`3p`)
 
-## logging : chalkpack or console
+### Space-Prefixed Function Naming
 
-- they do the same thign except chalkpack allows some extra presentation and features, and i want to use it in the premise, the output of the cli is the log,.. yo udont need to log that much when your system should be logging anyway... as ai - agents, third party whatever..... so long as that is dated and rotated.... the same calls are automatically streamed to file, not, or written some other way in phase v2 for now its just this way... with those operations.. 
+Functions exported within a module must be prefixed after their module/space path:
+- In `libcd_volume.mjs`: `volume_imprint`, `volume_has_mask`, `volume_add_mask`, `volume_clear_mask` (not generic `clear_mask` or `imprint`).
+- In `libcd_descent_hash.mjs`: `descenthash_compute_single`, `descenthash_fract` (not `compute_single_hash`).
 
-## logging: manifest as imut
+This keeps every function globally distinct, `grep`-searchable, and traceable across hot paths and Dual Surface class wrappers.
 
-- it tried to do something... its always the same formatting and direct calls....
+### Import Denotation (`// 1p`, `// 2p`, `// 3p`)
 
-- includes the core operations
+Categorize module imports with explicit group comments:
+- `// 1p` (First-Party): Core runtime built-ins (`node:fs`, `node:path`, `node:test`, `node:assert`, `node:worker_threads`).
+- `// 2p` (Second-Party): Internal `lib-change-descent` modules (`../self_check/libcd_self_check.mjs`, `../storage/libcd_volume.mjs`).
+- `// 3p` (Third-Party): Static packages vendored directly under `src-mjs.dev/3p/` (zero runtime `node_modules` bloat).
 
-- imut log is just for core operations, exernal calls, and low level things.. for example, a timed operation is not suitable for imut log. its meant to be a manifest historic data harvestable for debugging / investigation / historical purposes, not for a log of operations over time.  a test run could take 1-2 hours, and we don't want to keep a running log of all that.
-- and that always happens, no matter what the user does... 
+#### Vendored `3p` Dependency: BLAKE3 WASM
 
-## logging: user
+`src-mjs.dev/3p/hugging-face-blake3-wasm/` provides zero-install binary hashing (`blake3`, `blake3Hex`, `createHasher`) directly on `Uint8Array` slices without string decoding:
 
-- built as streamed files - but using the built in fs stuff - chalkpack and when +trace +debug +verbose ... includes a lot of data... ( its best to compress this dir or use a mountable file system that is one file )
-- the main databases and files is not for this purpose... but is an option... creating another process to handle this? TODO (matt): sqlite runtime, and more logging questions...  
-- we might also have a mode that sends debug reports when `+send_debug` is active... dispatching structured diagnostic snapshots, memory canary dumps, or invariant failure manifests directly to a remote endpoint or collection target when something unexpected happens...
+```javascript
+// 3p
+import { blake3, blake3Hex, createHasher } from '../../3p/hugging-face-blake3-wasm/build/release.js'
 
-## testing: invariant and behavioral
+const hash_u8 = blake3(uint8_slice)
+const hasher = createHasher()
+hasher.update(chunk)
+const digest = hasher.finalize()
+```
 
-- invariant assertions (`libcd_invariant.mjs`, `run_self_check`) are wired around operations (`pre_op_check` / post) and inside critical memory boundaries... they guard our strict expectations when dev/alpha flags are active...
-- i don't expect any runtime errors whatsoever... if an invariant throws or memory alignment fails, that is a catastrophic bug that should never reach production...
-- tests are strictly behavioral... they verify what the library actually does with state, buffer layouts, and operations over time, not rigid mocks or checking if expected errors are thrown... if the code throws, it is borked...
-- self-check orchestrators run continuously around execution cycles, ensuring that buffers, stride canaries (`0xAA`), database connections, and volume storage paths remain 100% sound and uncorrupted...
+---
 
-## os journal & concurrency
+## Configuration, Retention & CLI Flags
 
-- since the os journal (USN / fanotify) will be the preferred way to make this work, it will still have to be threaded, and not locking like other tools.. since its a library...
-- worker threads consume and stream journal structs over shared memory without locking directories, freezing file descriptors, or blocking the consumer application...
+- **Configurable Root Paths:** All storage/log/DB paths are configurable from a single root or diverted individually.
+- **Retention & Aging:** Default config targets 3-year record retention with periodic background compaction/compression (`SQLite` or `pg`, or filesystem config when unconfigured; open design question in [ROADMAP.md](ROADMAP.md) on tiered aging windows: 30d / 3m / 1y / 25y).
+- **Verbosity Defaults:** Default `--verbose` and `--debug` levels stay low; only the manifest is always stored when unconfigured, while user logs capture session actions.
+- **Planned CLI Flags:** `--verbose 0..5`, `--debug 0..5`, `--severity` (meta-flag mapping to `-dv`).
 
-## bitwise & memory quirks
+---
 
-- you gotta read `doc/mjs_bitwise_quirks.md` before modifying bitwise flags or raw memory buffers... js coerces operands to 32-bit signed integers during bitwise math, which can silently overflow or mangle float pointers...
-- restrict bitwise math strictly to `Uint8Array` / `Int32Array` (`Atomics.or`, `Atomics.and`)... never apply bitwise operations to `Float64Array` (`mtime`, `size`) or 64-bit timestamps without BigInt arrays...
+## Logging Architecture
 
-## naming don't have a bunch of random functions
+### `chalkpack` or `console`
 
-- group functions by the topic ( ie usually the folder they live in ) - and the name of the file
+CLI output *is* the user-facing log when running interactively. Third-party or agent output stays minimal because the system logs structured, dated, rotated streams automatically.
 
-- prefer `descenthash_compute_single()` instead of `compute_single_hash()` this makes searching for a group much easier
+### `imut_log` (Immutable Manifest)
 
-## import denotation (1p / 2p / 3p)
+- Uses consistent formatting and direct `post(make_entry(...))` calls (`src-mjs.dev/lib/internal/imut_log/`).
+- Records **core operations, external OS calls, and low-level lifecycle milestones** (`OS_CALL`, `SESSION`, etc.) — **not** high-frequency timed operations or per-file noise, because a test or scan run can span hours.
+- Always active regardless of user verbosity settings so historic manifest data remains harvestable for debugging and forensics.
 
-- imports across our modules must be categorized and clearly denoted using `// 1p`, `// 2p`, and `// 3p` comments above import groups:
-- `// 1p` (first-party): built-in runtime modules (`node:fs`, `node:path`, `node:test`, `node:assert`, etc.).
-- `// 2p` (second-party): imports from our own library codebase (`../self_check/libcd_self_check.mjs`, `../storage/libcd_volume.mjs`, etc.). Or other local deps merge into `2p`
-- `// 3p` (third-party): static external packages vendored and checked directly into our repository under `3p/` (e.g., `../3p/hugging-face-blake3-wasm/...`).
+### User Logs & `+send_debug`
+
+- Streamed via built-in `node:fs` primitives; when `+trace`, `+debug`, or `+verbose` is active, output is voluminous (best stored compressed or on a single-file mountable filesystem).
+- **`+send_debug`:** Optional diagnostic mode dispatching structured snapshots, memory canary dumps, or invariant failure manifests to a configured collection target on unexpected faults.
+
+---
+
+## Behavioral Testing & Invariant Philosophy
+
+- **Zero Runtime Error Expectation:** This library operates directly on `SharedArrayBuffer` pools and filesystem mechanics. Traditional unit tests that assert an error *throws* are discouraged — if a low-level memory operation throws, state is corrupted or the system is broken.
+- **Behavioral Verification:** Tests allocate shared memory pages, run real or simulated workflows (`node --test` via `npm run self_check`), and assert that node strides, hashes, Vole Masks, security boundaries, and DB/session manifests match reality without drift or exceptions.
+- **Invariants vs. Operations:**
+  - `libcd_invariant.mjs` and `assert_*` modules (`run_pre_op_check`, `run_self_check`, `assert_alignment`, `_run_full_buffer_integrity_check`) guard memory layout and stride canaries (`0xAA` at stride offset 31) during dev/alpha (`-D __LIBCD_DEV__`) — halts immediately on canary corruption or out-of-bounds drift.
+  - Operation pipelines (`libcd_operation.mjs`) execute inside `try { ... } catch` boundaries with automatic `retry()` and `libcd_micro_pause` yields so transient OS I/O contention recovers gracefully.
+
+---
+
+## OS Journal & Concurrency
+
+Because native OS journals (`NTFS USN` on Windows, `fanotify` on Linux) are the preferred monitoring mechanism, consumption must be **threaded and completely non-locking**. Dedicated worker runtimes (`src-zig.dev` + Worker Isolates) stream binary packets (`0xCDCD`) over stdio/`SharedArrayBuffer` without holding exclusive directory locks (`FILE_SHARE_READ | FILE_SHARE_WRITE`), freezing descriptors, or blocking the host application event loop. See [os_journal.md](os_journal.md).

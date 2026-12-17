@@ -2,6 +2,14 @@
 
 A lightweight, non-cryptographic, zero-allocation hierarchical hashing algorithm designed to detect state changes in a volume's descent tree. It targets maximum mechanical sympathy with JS/V8 engines by using floating-point arithmetic rather than integer bitwise or string manipulations.
 
+## Jump Table
+
+| Section | Focus |
+| :--- | :--- |
+| [1. Core Objectives](#1-core-objectives) | Zero string decode, zero GC, speed, volume adaptability |
+| [2. Mathematical Formulation](#2-mathematical-formulation-the-float-hash) | Fractional hashing ($[0,1)$), single node hash, directory aggregation |
+| [3. Volume Species Adaptation](#3-volume-species-adaptation) | Volatile probes, Fixed $O(1)$ bubble updates, Virtual dirty-bit hashing |
+
 ---
 
 ## 1. Core Objectives

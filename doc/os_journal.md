@@ -3,6 +3,16 @@
 **Course:** Advanced System Architecture & Forensics  
 **Topic:** Implementing Low-Overhead OS Journal Readers in `lib-change-descent`
 
+## Jump Table
+
+| Section | Focus |
+| :--- | :--- |
+| [1. Windows vs. Linux](#1-the-core-architecture-windows-vs-linux) | NTFS USN persistent journal vs. Linux `fanotify` ephemeral stream |
+| [2. Zero-Allocation Binary Protocol](#2-achieving-mechanical-sympathy-via-a-zero-allocation-binary-protocol) | `0xCDCD` 32-byte packed header + raw UTF-8 `file_name` |
+| [3. Implementation in Zig](#3-implementation-in-zig) | `src-zig.dev/journal_reader.zig` & parity roles (`primary` / `secondary`) |
+| [4. Integration into Node.js](#4-integration-into-nodejs-src-mjsdevliboslibcd_os_journalmjs) | Sliding-window parser in `libcd_os_journal.mjs` |
+| [5. Difficulty & Fallbacks](#5-difficulty--implementation-analysis) | Elevation (`readdir`/`stat` fallback), memory alignment, OS parity |
+
 ---
 
 ## 1. The Core Architecture: Windows vs. Linux
@@ -30,7 +40,7 @@ Instead, Linux exposes the **`fanotify`** API at the Virtual File System (VFS) l
 
 ## 2. Achieving "Mechanical Sympathy" via a Zero-Allocation Binary Protocol
 
-As established in `README.md`, invoking JS string decoders (`TextDecoder`) on high-frequency paths will trigger catastrophic Garbage Collection (GC) pressure.
+As established in [README.md](../README.md#string-heap-mitigation), invoking JS string decoders (`TextDecoder`) on high-frequency paths will trigger catastrophic Garbage Collection (GC) pressure.
 
 To maintain mechanical sympathy, our Zig subprocess must stream change events to Node.js as raw binary chunks conforming to a strict, packed structure. The path names must remain in their raw UTF-8 binary representation, to be hashed or matched directly as `Uint8Array` slices without converting them to native JavaScript strings.
 
@@ -57,7 +67,7 @@ Each event is written sequentially as a fixed-size header followed immediately b
 
 ## 3. Implementation in Zig
 
-Below is a conceptual blueprint of the Zig side (`src-zig.dev/journal_reader.zig`). It runs as a low-level helper binary.
+Below is a conceptual blueprint of the Zig side (`src-zig.dev/journal_reader.zig`). It runs as a low-level helper binary designed to support three integration modes alongside the mandatory pure-MJS standalone engine: `parity`, `primary`, and `secondary`.
 
 ```zig
 const std = @import("std");

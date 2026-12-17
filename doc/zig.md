@@ -1,3 +1,0 @@
-- parity 
-- primary 
-- secondary
