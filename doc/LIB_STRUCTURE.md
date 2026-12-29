@@ -58,6 +58,7 @@ Notes consolidated from internal module stubs:
 - **`src-mjs.dev/lib/node/`:** A node (`AbstractNode` / `Node` / `NODE_STRIDE`) is intentionally abstract; here it targets the filesystem, but the memory layout and hashing logic remain reusable.
 - **`src-mjs.dev/lib/session/`:** Re-establishes the parallel, resumable session model where `ctx` is the runtime data blob. Sessions track in-flight work so abrupt process termination can stop corruption and resume operations safely without requiring strict global ordering for most ops.
 - **`src-mjs.dev/tool/descend/`:** CLI tool to inspect and descend recorded state ("what happened").
+- **`src-mjs.dev/lib/vfs/`:** Delegates virtual filesystem mounts (`MemoryProvider`, `RealFSProvider`, `ComposableProvider`, `ZipProvider`) to Node.js built-in `node:vfs` (`--experimental-vfs`) rather than maintaining a custom VFS implementation.
 - **`src-mjs.dev/lib/internal/op/`:** Operation pipeline engine — executes only the steps required (`async`, `worker`, `sync`) bound via `ctx` (`host_id()` / `computer_id()` optimization opportunities noted).
 
 ---

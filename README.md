@@ -62,6 +62,7 @@ npm run format
 ### String Heap Mitigation
 
 Invoking `TextDecoder` on every path comparison triggers destructive V8 Garbage Collection pauses.
+
 1. **Binary-First Processing:** Path matching and hashing (via vendored `@huggingface/blake3-wasm`) operate directly on raw `Uint8Array` slices in `string_heap`.
 2. **Decode at the Edge:** Convert binary slices to JS strings only at UI/human-logging boundaries.
 

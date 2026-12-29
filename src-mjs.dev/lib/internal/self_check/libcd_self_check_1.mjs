@@ -44,6 +44,7 @@ import { verify_string_heap } from '../../diag/libcd_debug_string_heap.mjs'
 import { change_graph_record } from '../../render/libcd_change_graph.mjs'
 import { os_filter_check } from '../../os/libcd__os_filter.mjs'
 import { os_fs_walk, os_fs_stat, os_fs_write_file, os_fs_read_file } from '../../os/libcd_os_fs.mjs'
+import { vfs_is_available, vfs_load, vfs_unmount } from '../../vfs/libcd_vfs.mjs'
 import { _run_full_buffer_integrity_check } from './libcd_buffer_integrity_check.mjs'
 
 /**
@@ -255,8 +256,13 @@ export async function self_check_1_run(ctx= null, options= {}) {
     }
 
     var run_id= `${process.pid}_${Date.now()}_${Math.floor(Math.random() * 10000)}`
-    var workspace= arg_get_opt(opts, 'workspace', null) || join(tmpdir(), `libcd_self_check_1_${run_id}`)
-    var owns_workspace= !arg_get_opt(opts, 'workspace', null)
+    var explicit_workspace= arg_get_opt(opts, 'workspace', null)
+    var use_vfs= arg_get_opt(opts, 'use_vfs', true) !== false
+    var vfs_handle= (!explicit_workspace && use_vfs && vfs_is_available())
+        ? vfs_load({ provider: 'memory', mount: true })
+        : null
+    var workspace= explicit_workspace || (vfs_handle ? vfs_handle.mount_point : join(tmpdir(), `libcd_self_check_1_${run_id}`))
+    var owns_disk_workspace= !explicit_workspace && !vfs_handle
     var log_entries= []
     var run_count= (active_ctx.self_check_1_run_count || 0) + 1
 
@@ -398,6 +404,7 @@ export async function self_check_1_run(ctx= null, options= {}) {
         var result= {
             ok: true,
             safe: safe_active,
+            vfs_backend: vfs_handle ? 'node:vfs' : 'disk_tmpdir',
             once_flagged: true,
             cached_once: false,
             run_count: run_count,
@@ -422,7 +429,10 @@ export async function self_check_1_run(ctx= null, options= {}) {
 
         return result
     } finally {
-        if (owns_workspace) {
+        if (vfs_handle) {
+            vfs_unmount(vfs_handle)
+        }
+        if (owns_disk_workspace) {
             rmSync(workspace, { recursive: true, force: true })
         }
     }

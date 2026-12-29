@@ -22,6 +22,13 @@ export function gen_lockdown_script(options= {}) {
     var target= arg_get_opt(options, 'target', process.platform === 'win32' ? 'windows' : 'linux')
     var entry= arg_get_opt(options, 'entry', 'src-mjs.main/libcd_main.mjs')
     var extra_flags= arg_get_opt(options, 'flags', '--frozen-intrinsics --no-warnings')
+    var vfs_enabled= arg_get_opt(options, 'vfs', true)
+    if (vfs_enabled && !extra_flags.includes('--experimental-vfs')) {
+        extra_flags= extra_flags + ' --experimental-vfs'
+    }
+    if (vfs_enabled && extra_flags.includes('--permission') && !extra_flags.includes('--allow-fs-vfs')) {
+        extra_flags= extra_flags + ' --allow-fs-vfs'
+    }
     var net_lockdown= arg_get_opt(options, 'net-lockdown', true)
     if (net_lockdown && !extra_flags.includes('libcd_net_lockdown.mjs')) {
         extra_flags= extra_flags + ' --import ./local/tool/libcd_net_lockdown.mjs'

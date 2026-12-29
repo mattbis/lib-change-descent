@@ -88,7 +88,7 @@ If an incorrect or expired PIN is supplied:
 ## 3. Local Utility Scripts (`local/sh/`)
 
 Maintainer shell and batch utilities live in `local/sh/`:
-- `local/sh/dir_to_vfs.cmd` — Windows script for converting directory trees to virtual filesystem mounts.
+- `local/sh/dir_to_vfs.cmd` — Windows script mounting a directory or archive via Node core `node:vfs` (`--experimental-vfs --vfs-load`).
 - `local/sh/dir_to_vfs.sh` — POSIX shell equivalent.
 - `local/sh/gen_lockdown_node.cmd` / `.sh` — Generates locked-down resident launch scripts.
 - `local/sh/run_resident.cmd` — Generated resident runtime launcher.
@@ -129,9 +129,9 @@ node "src-mjs.main/libcd_main.mjs" %*
 
 Hardened invocation with Node's native permission model:
 ```powershell
-node --permission --allow-fs-read=* --allow-fs-write=* --allow-worker --frozen-intrinsics --import ./local/tool/libcd_net_lockdown.mjs src-mjs.main/libcd_main.mjs
+node --permission --allow-fs-read=* --allow-fs-write=* --allow-fs-vfs --allow-worker --frozen-intrinsics --experimental-vfs --import ./local/tool/libcd_net_lockdown.mjs src-mjs.main/libcd_main.mjs
 ```
-(`--permission` blocks network and child process access at the C++/V8 level while `--allow-worker` keeps `SharedArrayBuffer` and Wasm active.)
+(`--permission` blocks network and child process access at the C++/V8 level while `--allow-fs-vfs` and `--allow-worker` keep core `node:vfs`, `SharedArrayBuffer`, and Wasm active.)
 
 ### Level 2: Single Executable Application (`SEA`) Binary Bundle
 

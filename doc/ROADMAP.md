@@ -58,7 +58,7 @@ This is the single canonical roadmap for `lib-change-descent` (`0.0.1`), unifyin
 
 - [ ] **Windows NTFS USN Journal Reader (`src-zig.dev/journal_reader.zig`):** Skeleton implemented (`CreateFileW`, `FSCTL_QUERY_USN_JOURNAL`, `FSCTL_READ_USN_JOURNAL`, `0xCDCD` `LibcdEventHeader` packing); finalize live streaming, CLI framing, and error handling.
 - [ ] **Linux VFS Stream & `fanotify` Hook:** Implement `fanotify_init(FAN_CLASS_CONTENT | FAN_NONBLOCK)` and `FAN_MARK_FILESYSTEM` emitting the identical `0xCDCD` binary layout.
-- [ ] **MJS Stream Consumer (`libcd_os_journal.mjs`) & Unprivileged Fallbacks:** Replace the current stub error in `src-mjs.dev/lib/os/libcd_os_journal.mjs` with the sliding-window binary parser (`0xCDCD`), and ensure seamless downgrade to `libcd_vfs.mjs` / `libcd_os_fs.mjs` when kernel elevation is unavailable.
+- [ ] **MJS Stream Consumer (`libcd_os_journal.mjs`) & Unprivileged Fallbacks:** Replace the current stub error in `src-mjs.dev/lib/os/libcd_os_journal.mjs` with the sliding-window binary parser (`0xCDCD`), and ensure seamless downgrade to `libcd_os_fs.mjs` / Node core `node:vfs` (`libcd_vfs.mjs`) when kernel elevation is unavailable.
 - [ ] **Zig Parity (`primary` / `secondary`):** Align Zig and MJS implementations so native Zig helpers can run either as the primary reader or secondary accelerator without breaking MJS standalone parity.
 
 ---

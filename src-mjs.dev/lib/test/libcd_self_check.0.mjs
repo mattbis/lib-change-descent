@@ -1,6 +1,27 @@
 import test from "node:test"
 import assert from "node:assert"
-import { invariant } from "../libcd_invariant.mjs"
+import {
+  invariant,
+  invariant_soft,
+  invariant_strict,
+  invariant_fatal,
+  invariant_flags,
+  invariant_add_flag,
+  invariant_clear_flag,
+  invariant_has_flag,
+  invariant_history,
+  invariant_clear_history,
+  invariant_on_record,
+  invariant_with_flags,
+  LIBCD_INVARIANT_MASK
+} from "../libcd_invariant.mjs"
+import {
+  comp,
+  decomp,
+  compressed_pack_dir,
+  compressed_unpack_to_vfs,
+  libcd_Compressed
+} from "../libcd_compressed.mjs"
 import { run_self_check, run_pre_op_check } from "../internal/self_check/libcd_self_check.mjs"
 import {
   node_create_accessor,
@@ -40,6 +61,14 @@ import {
   constants_get,
   constants_resolve
 } from "../../config/libcd_constants.mjs"
+import {
+  vfs_is_available,
+  vfs_load,
+  vfs_unmount,
+  load_vfs,
+  libcd_Vfs
+} from "../vfs/libcd_vfs.mjs"
+import { os_fs_walk, os_fs_read_file } from "../os/libcd_os_fs.mjs"
 
 // 0. check db & storage primitives self-check orchestration
 test("libcd_self_check: pre_op_check and run_self_check orchestration", () => {
@@ -924,6 +953,151 @@ test("libcd_constants: versioned constants registry, frozen v0 table, and null-p
   assert.strictEqual(v0.magic, "LKMAN001", "Base v0 table remains immutable")
 
   assert.throws(() => constants_get(99), /UNKNOWN_CONSTANTS_VERSION/)
+})
+
+test("libcd_vfs: delegates virtual filesystem mounts to Node core node:vfs", async () => {
+  assert.strictEqual(vfs_is_available(), true, "Node core node:vfs enabled via --experimental-vfs")
+
+  // 1. Functional surface (load_vfs / vfs_load + MemoryProvider + os_fs integration)
+  var handle= load_vfs({
+    provider: "memory",
+    seed: {
+      "assets/scene.json": "{\"ok\":true}",
+      "assets/nested/mesh.bin": Buffer.from([1, 2, 3, 4])
+    }
+  })
+
+  try {
+    assert.strictEqual(handle.provider, "MemoryProvider")
+    assert.strictEqual(typeof handle.mount_point, "string")
+    assert.strictEqual(handle.vfs.mounted, true)
+
+    var walked= []
+    for await (var item of os_fs_walk(handle.mount_point)) {
+      if (!item.entry.isDirectory()) walked.push(item.entry.name)
+    }
+    assert.deepStrictEqual(walked.sort(), ["mesh.bin", "scene.json"])
+
+    var raw= await os_fs_read_file(join(handle.mount_point, "assets", "scene.json"), "utf8")
+    assert.strictEqual(raw, "{\"ok\":true}")
+  } finally {
+    assert.strictEqual(vfs_unmount(handle), true)
+    assert.strictEqual(handle.vfs.mounted, false)
+  }
+
+  // 2. Dual Surface class wrapper (libcd_Vfs) with RealFSProvider
+  var real_vfs= new libcd_Vfs({ provider: "real", root_path: process.cwd() })
+  try {
+    assert.strictEqual(real_vfs.provider, "RealFSProvider")
+    assert.strictEqual(real_vfs.vfs.existsSync(join(real_vfs.mount_point, "package.json")), true)
+  } finally {
+    assert.strictEqual(real_vfs.unmount(), true)
+  }
+})
+
+test("libcd_invariant: bit-flag severity modes and soft/strict/fatal variants", () => {
+  var prev_flags= invariant_flags()
+  invariant_clear_history()
+  var observed= []
+  invariant_on_record((entry) => observed.push(entry))
+
+  try {
+    // 1. Default mode throws
+    assert.strictEqual(invariant_flags(), LIBCD_INVARIANT_MASK.DEFAULT)
+    assert.throws(() => invariant(false, "default throws"), /\[INTERNAL_INVARIANT\]: default throws/)
+
+    // 2. OFF disables assertion without throwing or recording
+    invariant_with_flags(LIBCD_INVARIANT_MASK.OFF, () => {
+      assert.strictEqual(invariant(false, "disabled check"), false)
+      assert.strictEqual(invariant_soft(false, "disabled soft"), false)
+    })
+    assert.strictEqual(invariant_history().length, 0)
+
+    // 3. RESIDENT_SOFT (WARN | LOG | SOFT) records without throwing on invariant() or invariant_soft()
+    invariant_with_flags(LIBCD_INVARIANT_MASK.RESIDENT_SOFT, () => {
+      assert.strictEqual(invariant(false, "soft resident check"), false)
+      assert.strictEqual(invariant_soft(false, "soft variant check"), false)
+      // invariant_strict and invariant_fatal still enforce throws
+      assert.throws(() => invariant_strict(false, "strict overrides soft"), /\[INTERNAL_INVARIANT\]: strict overrides soft/)
+      assert.throws(() => invariant_fatal(false, "fatal canary breach"), /\[INTERNAL_INVARIANT\]\[FATAL\]: fatal canary breach/)
+    })
+
+    var hist= invariant_history()
+    assert.strictEqual(hist.length, 4)
+    assert.strictEqual(observed.length, 4)
+    assert.strictEqual(hist[0].level, "soft")
+    assert.strictEqual(hist[2].level, "invariant")
+    assert.strictEqual(hist[3].level, "fatal")
+
+    // 4. STRICT bit escalates invariant_soft() to throw
+    invariant_with_flags(LIBCD_INVARIANT_MASK.DEV, () => {
+      assert.throws(() => invariant_soft(false, "dev escalates soft"), /\[INTERNAL_INVARIANT\]: dev escalates soft/)
+    })
+
+    // 5. Go-style flag bit helpers
+    invariant_flags(LIBCD_INVARIANT_MASK.LOG)
+    assert.strictEqual(invariant_has_flag(LIBCD_INVARIANT_MASK.LOG), true)
+    assert.strictEqual(invariant_has_flag(LIBCD_INVARIANT_MASK.THROW), false)
+    invariant_add_flag(LIBCD_INVARIANT_MASK.WARN)
+    assert.strictEqual(invariant_has_flag(LIBCD_INVARIANT_MASK.WARN), true)
+    invariant_clear_flag(LIBCD_INVARIANT_MASK.WARN)
+    assert.strictEqual(invariant_has_flag(LIBCD_INVARIANT_MASK.WARN), false)
+  } finally {
+    invariant_on_record(null)
+    invariant_clear_history()
+    invariant_flags(prev_flags)
+  }
+})
+
+test("libcd_compressed: framed zlib codecs, BLAKE3 integrity check, and compressed VFS mounting", async () => {
+  // 1. Round-trip across gzip, brotli, and deflate with BLAKE3 frame header
+  var payload_obj= { volume: "C:", nodes: 42, status: "ok" }
+  var algos= ["gzip", "brotli", "deflate"]
+  var a= 0
+  while (a < algos.length) {
+    var algo= algos[a]
+    var packed= comp({ algo: algo }, payload_obj)
+    assert.strictEqual(packed instanceof Uint8Array, true)
+    var unpacked= decomp({ json: true }, packed)
+    assert.deepStrictEqual(unpacked, payload_obj)
+    a= a + 1
+  }
+
+  // 2. Tamper detection via BLAKE3 digest in LIBCD frame
+  var tampered= new Uint8Array(comp({ algo: "gzip" }, "integrity-test-data"))
+  tampered[20]= tampered[20] ^ 0xff
+  assert.throws(() => decomp({}, tampered), /COMPRESSED_CHECKSUM_MISMATCH/)
+
+  // 3. Pack a mounted VFS directory tree into a compressed archive, then unpack into a fresh node:vfs mount
+  var src_vfs= load_vfs({
+    provider: "memory",
+    seed: {
+      "assets/textures/sky.dds": Buffer.from("SKY_TEXTURE_V1"),
+      "config/manifest.json": "{\"version\":1}",
+      "noise.tmp": "filtered-out-by-os-filter"
+    }
+  })
+
+  var archive_path= join(src_vfs.mount_point, "backup.lcda")
+  var unpacked_vfs= null
+  try {
+    var c= new libcd_Compressed({ algo: "brotli" })
+    var archive_bytes= c.pack_dir(src_vfs.mount_point, { out_path: archive_path })
+    assert.strictEqual(archive_bytes instanceof Uint8Array, true)
+
+    unpacked_vfs= compressed_unpack_to_vfs(archive_path)
+    var names= []
+    for await (var entry of os_fs_walk(unpacked_vfs.mount_point)) {
+      if (!entry.entry.isDirectory()) names.push(entry.entry.name)
+    }
+    // backup.lcda was created after pack_dir, and noise.tmp was filtered out
+    assert.deepStrictEqual(names.sort(), ["manifest.json", "sky.dds"])
+    var restored_txt= await os_fs_read_file(join(unpacked_vfs.mount_point, "config", "manifest.json"), "utf8")
+    assert.strictEqual(restored_txt, "{\"version\":1}")
+  } finally {
+    if (unpacked_vfs) vfs_unmount(unpacked_vfs)
+    vfs_unmount(src_vfs)
+  }
 })
 
 
