@@ -14,6 +14,7 @@ import {
     existsSync,
     mkdirSync,
     readFileSync,
+    renameSync,
     rmSync,
     writeFileSync
 } from 'node:fs'
@@ -155,7 +156,14 @@ export function storage_write(stor_record_id, data, options= {}) {
     if (!existsSync(parent_dir)) {
         mkdirSync(parent_dir, { recursive: true })
     }
-    writeFileSync(target_path, Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength))
+    var buf= Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength)
+    if (arg_get_opt(opts, 'atomic', true) === true) {
+        var tmp_path= target_path + '.' + process.pid + '.' + Date.now() + '.tmp'
+        writeFileSync(tmp_path, buf)
+        renameSync(tmp_path, target_path)
+    } else {
+        writeFileSync(target_path, buf)
+    }
     return {
         id: id,
         path: target_path,

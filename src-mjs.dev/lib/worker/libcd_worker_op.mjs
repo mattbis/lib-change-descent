@@ -13,6 +13,12 @@ export const PROTOCOL_OP = Object.freeze({
   RESUME: 2,
   TERMINATE: 3,
 
+  // ---- DB & state control (non-blocking UI surface) ----
+  REBUILD_DB: 4,
+  COMPACT_DB: 5,
+  VERIFY_DB: 6,
+  STATUS: 7,
+
   // ---- Future: meta / library ops ----
   // ADD new ops here as the worker surface expands.
   // Never reuse or reassign existing op numbers — log compatibility depends on stable values.

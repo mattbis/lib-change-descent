@@ -7,6 +7,7 @@
  */
 
 import { PROTOCOL_OP } from "./libcd_worker_op.mjs"
+import { arg_get_opt } from "../arg/libcd_arg.mjs"
 
 /**
  * Functional primitive: Dispatch a START_SCAN command.
@@ -59,6 +60,69 @@ export function dispatch_terminate(target) {
 }
 
 /**
+ * Functional primitive: Request an explicit DB rebuild in the worker isolate.
+ * Never blocks the UI/main thread; mutex contention is resolved in the worker.
+ * @param {Worker|{worker: Worker}} target
+ * @param {Object} [options= {}]
+ */
+export function dispatch_rebuild_db(target, options = {}) {
+  const worker = target?.postMessage ? target : target?.worker
+  const opts = options || {}
+  worker.postMessage({
+    op: PROTOCOL_OP.REBUILD_DB,
+    payload: {
+      force: arg_get_opt(opts, "force", false) === true,
+      reason: arg_get_opt(opts, "reason", "user_request"),
+      slot_id: arg_get_opt(opts, "slot_id", 0),
+      owner_id: arg_get_opt(opts, "owner_id", 2),
+    },
+  })
+}
+
+/**
+ * Functional primitive: Request incremental DB compaction in the worker isolate.
+ * @param {Worker|{worker: Worker}} target
+ * @param {Object} [options= {}]
+ */
+export function dispatch_compact_db(target, options = {}) {
+  const worker = target?.postMessage ? target : target?.worker
+  const opts = options || {}
+  worker.postMessage({
+    op: PROTOCOL_OP.COMPACT_DB,
+    payload: {
+      slot_id: arg_get_opt(opts, "slot_id", 0),
+      owner_id: arg_get_opt(opts, "owner_id", 2),
+    },
+  })
+}
+
+/**
+ * Functional primitive: Request incremental DB verification (stale link/path check without full rebuild).
+ * @param {Worker|{worker: Worker}} target
+ * @param {Object} [options= {}]
+ */
+export function dispatch_verify_db(target, options = {}) {
+  const worker = target?.postMessage ? target : target?.worker
+  const opts = options || {}
+  worker.postMessage({
+    op: PROTOCOL_OP.VERIFY_DB,
+    payload: {
+      slot_id: arg_get_opt(opts, "slot_id", 0),
+      owner_id: arg_get_opt(opts, "owner_id", 2),
+    },
+  })
+}
+
+/**
+ * Functional primitive: Query current worker scan & DB mutex status.
+ * @param {Worker|{worker: Worker}} target
+ */
+export function dispatch_status(target) {
+  const worker = target?.postMessage ? target : target?.worker
+  worker.postMessage({ op: PROTOCOL_OP.STATUS })
+}
+
+/**
  * Ergonomic class wrapper for Main-to-Worker IPC.
  * Encapsulates the Worker instance while delegating to functional primitives.
  */
@@ -84,5 +148,21 @@ export class DiskWorkerClient {
 
   terminate() {
     return dispatch_terminate(this)
+  }
+
+  rebuild_db(options = {}) {
+    return dispatch_rebuild_db(this, options)
+  }
+
+  compact_db(options = {}) {
+    return dispatch_compact_db(this, options)
+  }
+
+  verify_db(options = {}) {
+    return dispatch_verify_db(this, options)
+  }
+
+  status() {
+    return dispatch_status(this)
   }
 }

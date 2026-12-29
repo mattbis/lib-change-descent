@@ -85,6 +85,22 @@ import {
   libcd_Vfs
 } from "../vfs/libcd_vfs.mjs"
 import { os_fs_walk, os_fs_read_file } from "../os/libcd_os_fs.mjs"
+import {
+  CTRL_SLOT,
+  CTRL_FLAG,
+  MUTEX_OWNER,
+  worker_mutex_create_buffer,
+  worker_mutex_try_lock,
+  worker_mutex_wait_lock,
+  worker_mutex_unlock,
+  worker_mutex_reclaim_stale,
+  worker_mutex_status,
+  worker_ctrl_flag_set,
+  worker_ctrl_flag_clear,
+  worker_ctrl_has_flag
+} from "../worker/libcd_worker_mutex.mjs"
+import { DiskWorkerClient } from "../worker/libcd_DiskWorkerClient.mjs"
+import { DiskWorkerRuntime } from "../worker/libcd_DiskWorkerRuntime.mjs"
 
 // 0. check db & storage primitives self-check orchestration
 test("libcd_self_check: pre_op_check and run_self_check orchestration", () => {
@@ -1170,6 +1186,96 @@ test("libcd_storage_io: persistent records, append-only DCMF frames, and tempora
   } finally {
     vfs_unmount(persist_vfs)
   }
+})
+
+test("libcd_worker_mutex & DiskWorkerClient/Runtime: non-blocking UI mutex, stale reclaim, and DB control ops", () => {
+  var control_buffer= worker_mutex_create_buffer(4)
+  assert.strictEqual(control_buffer.byteLength, 256)
+
+  // 1. Non-blocking CAS acquisition & owner-checked release
+  var lock1= worker_mutex_try_lock(control_buffer, CTRL_SLOT.DB, MUTEX_OWNER.MAIN_UI, { now_ts: 1000 })
+  assert.strictEqual(lock1.acquired, true)
+  assert.strictEqual(lock1.owner, MUTEX_OWNER.MAIN_UI)
+
+  // Contention from worker does not block or steal lock
+  var lock2= worker_mutex_try_lock(control_buffer, CTRL_SLOT.DB, MUTEX_OWNER.WORKER_BASE, { now_ts: 1005 })
+  assert.strictEqual(lock2.acquired, false)
+  assert.strictEqual(lock2.owner, MUTEX_OWNER.MAIN_UI)
+
+  // Main thread wait_lock refuses to block UI event loop
+  var wait_main= worker_mutex_wait_lock(control_buffer, CTRL_SLOT.DB, MUTEX_OWNER.WORKER_BASE)
+  assert.strictEqual(wait_main.acquired, false)
+  assert.strictEqual(wait_main.reason, "main_thread_forbidden")
+
+  // Wrong owner cannot unlock
+  var bad_unlock= worker_mutex_unlock(control_buffer, CTRL_SLOT.DB, MUTEX_OWNER.WORKER_BASE)
+  assert.strictEqual(bad_unlock.released, false)
+  assert.strictEqual(bad_unlock.owner, MUTEX_OWNER.MAIN_UI)
+
+  // Correct owner unlocks and bumps epoch
+  var good_unlock= worker_mutex_unlock(control_buffer, CTRL_SLOT.DB, MUTEX_OWNER.MAIN_UI)
+  assert.strictEqual(good_unlock.released, true)
+  assert.strictEqual(good_unlock.epoch, 1)
+
+  // 2. Stale lock reclamation (crash recovery)
+  var crashed_lock= worker_mutex_try_lock(control_buffer, CTRL_SLOT.DB, 99, { now_ts: 10000 })
+  assert.strictEqual(crashed_lock.acquired, true)
+  var not_stale= worker_mutex_reclaim_stale(control_buffer, CTRL_SLOT.DB, 30000, { now_ts: 20000 })
+  assert.strictEqual(not_stale.reclaimed, false)
+  var reclaimed= worker_mutex_reclaim_stale(control_buffer, CTRL_SLOT.DB, 30000, { now_ts: 45000 })
+  assert.strictEqual(reclaimed.reclaimed, true)
+  assert.strictEqual(reclaimed.previous_owner, 99)
+
+  // 3. Dual Surface DiskWorkerClient -> DiskWorkerRuntime DB control & mutex contention
+  var replies= []
+  var runtime= new DiskWorkerRuntime({
+    postMessage: (msg) => replies.push(msg)
+  })
+  var client= new DiskWorkerClient({
+    postMessage: (msg) => runtime.handle_message(msg)
+  })
+
+  client.start_scan({ path: "C:\\", uuid: "vol-1", is_ssd: true }, {
+    node_buffer: new SharedArrayBuffer(1024),
+    string_heap: new SharedArrayBuffer(1024),
+    control_buffer: control_buffer
+  })
+
+  client.pause()
+  assert.strictEqual(worker_ctrl_has_flag(control_buffer, CTRL_FLAG.PAUSE, CTRL_SLOT.DB), true)
+  client.resume()
+  assert.strictEqual(worker_ctrl_has_flag(control_buffer, CTRL_FLAG.PAUSE, CTRL_SLOT.DB), false)
+
+  // Hold DB mutex from UI to simulate contention; worker rebuild_db rejects cleanly without blocking
+  var ui_hold= worker_mutex_try_lock(control_buffer, CTRL_SLOT.DB, MUTEX_OWNER.MAIN_UI)
+  assert.strictEqual(ui_hold.acquired, true)
+  client.rebuild_db({ force: true, reason: "ui_button" })
+  assert.strictEqual(replies.at(-1).op, PROTOCOL_OP.REBUILD_DB)
+  assert.strictEqual(replies.at(-1).ok, false)
+  assert.strictEqual(replies.at(-1).busy, true)
+  assert.strictEqual(replies.at(-1).owner, MUTEX_OWNER.MAIN_UI)
+  worker_mutex_unlock(control_buffer, CTRL_SLOT.DB, MUTEX_OWNER.MAIN_UI)
+
+  // Once released, rebuild_db, compact_db, verify_db, and status all succeed and leave mutex unlocked
+  client.rebuild_db({ force: true, reason: "ui_button" })
+  assert.strictEqual(replies.at(-1).ok, true)
+  client.compact_db()
+  assert.strictEqual(replies.at(-1).op, PROTOCOL_OP.COMPACT_DB)
+  assert.strictEqual(replies.at(-1).ok, true)
+  client.verify_db()
+  assert.strictEqual(replies.at(-1).op, PROTOCOL_OP.VERIFY_DB)
+  assert.strictEqual(replies.at(-1).ok, true)
+
+  client.status()
+  var st= replies.at(-1)
+  assert.strictEqual(st.op, PROTOCOL_OP.STATUS)
+  assert.strictEqual(st.mutex.locked, false)
+
+  client.terminate()
+  assert.strictEqual(worker_ctrl_has_flag(control_buffer, CTRL_FLAG.ABORT, CTRL_SLOT.DB), true)
+  worker_ctrl_flag_clear(control_buffer, CTRL_FLAG.ABORT, CTRL_SLOT.DB)
+  worker_ctrl_flag_set(control_buffer, CTRL_FLAG.DIRTY, CTRL_SLOT.DB)
+  assert.strictEqual(worker_mutex_status(control_buffer, CTRL_SLOT.DB).flags & CTRL_FLAG.DIRTY, CTRL_FLAG.DIRTY)
 })
 
 
