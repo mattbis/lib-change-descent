@@ -69,7 +69,7 @@ This is the single canonical roadmap for `lib-change-descent` (`0.0.1`), unifyin
 
 - [ ] **Dual Surface Tree-Shaking Verification:** Verify bundling standalone functional primitives (`dispatch_start_scan.call(ctx)`) strips `DiskWorkerClient` / `DiskWorkerRuntime` class wrappers.
 - [ ] **Dynamic Function Composition ("The String Trick with Context"):** Implement `new Function('ctx', ...)` pipeline compilation in `libcd_operation.mjs` so filter checks, offset reads, and hashing compile into flat monomorphic loops without per-step call frames (see [doc/.ai/DESIGN_MOMENTUM.md](.ai/DESIGN_MOMENTUM.md)).
-- [ ] **Immutable Manifest Storage (`libcd_imut_log_worker.mjs`):** Wire `FLUSH_THRESHOLD`, worker `DRAIN` posts (`libcd_DiskWorkerRuntime.mjs`), and append-only binary frame persistence in `var/`.
+- [x] **Immutable Manifest Storage (`libcd_storage_io` & `libcd_imut_log_worker.mjs`):** Implemented `libcd_storage_io.mjs` (`storage_record`, `storage_write`, `storage_read`, `storage_append_frame` / `storage_read_frames`, `storage_tmp` over `node:vfs`, `libcd_StorageIO`) and wired `imut_log` worker `FLUSH_THRESHOLD` / `DRAIN` / `SET_TARGET` binary frame persistence.
 - [ ] **Schema-Generated Configuration & CLI Flags:** Consolidate `etc/` and `config/` schemas atop the versioned constants router (`libcd_constants.mjs` / `libcd_constants.0.mjs`), retention aging defaults (e.g., 30d / 3m / 1y / 3y / 25y compression lifecycle), and `--verbose 0..5` / `--debug 0..5` / `--severity` flags.
 - [ ] **Benchmarking & Stress Testing:** Benchmark memory allocation, GC pressure, and scan throughput against `chokidar` and `node:fs` across 1,000,000+ simulated filesystem nodes.
 

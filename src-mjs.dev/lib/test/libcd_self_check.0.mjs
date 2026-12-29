@@ -22,6 +22,22 @@ import {
   compressed_unpack_to_vfs,
   libcd_Compressed
 } from "../libcd_compressed.mjs"
+import {
+  STORAGE_IO_PRIORITY,
+  STORAGE_IO_HASH,
+  storage_io_configure,
+  storage_record,
+  storage_write,
+  storage_read,
+  storage_has,
+  storage_delete,
+  storage_append_frame,
+  storage_read_frames,
+  storage_tmp,
+  storage_tmp_clear,
+  libcd_StorageIO
+} from "../storage/libcd_storage_io.mjs"
+import { tmpdir } from "node:os"
 import { run_self_check, run_pre_op_check } from "../internal/self_check/libcd_self_check.mjs"
 import {
   node_create_accessor,
@@ -1097,6 +1113,62 @@ test("libcd_compressed: framed zlib codecs, BLAKE3 integrity check, and compress
   } finally {
     if (unpacked_vfs) vfs_unmount(unpacked_vfs)
     vfs_unmount(src_vfs)
+  }
+})
+
+test("libcd_storage_io: persistent records, append-only DCMF frames, and temporary VFS/Blob store", async () => {
+  // 1. Temporary content-addressed store (Blob + Uint8Array over node:vfs)
+  try {
+    var raw_blob= new Blob(["temp-volume-snapshot-payload"])
+    var tmp_id= await storage_tmp(raw_blob)
+    assert.strictEqual(typeof tmp_id, "string")
+    assert.strictEqual(tmp_id.length, 64, "BLAKE3 hex ID is 64 characters")
+
+    var fetched= await storage_tmp(tmp_id)
+    assert.strictEqual(new TextDecoder().decode(fetched), "temp-volume-snapshot-payload")
+    assert.strictEqual(await storage_tmp("non_existent_tmp_id"), null)
+  } finally {
+    storage_tmp_clear()
+  }
+
+  // 2. Persistent Go-style storage_record + append-only DCMF frames on isolated VFS mount
+  var persist_vfs= load_vfs({ provider: "memory" })
+  try {
+    var cfg= storage_io_configure({
+      base_dir: join(persist_vfs.mount_point, "store"),
+      priority: STORAGE_IO_PRIORITY.FG,
+      hash_mode: STORAGE_IO_HASH.BLAKE3
+    })
+    assert.strictEqual(cfg.priority, STORAGE_IO_PRIORITY.FG)
+
+    var io= new libcd_StorageIO({ base_dir: join(persist_vfs.mount_point, "store") })
+    var w_res= io.record("vol_manifest_01", { drive: "C:", nodes: 12 })
+    assert.strictEqual(w_res.id, "vol_manifest_01")
+    assert.strictEqual(io.has("vol_manifest_01"), true)
+    assert.deepStrictEqual(io.read("vol_manifest_01", { json: true }), { drive: "C:", nodes: 12 })
+
+    // Content-addressed write (null ID -> BLAKE3 hex ID)
+    var auto_res= storage_write(null, new Uint8Array([9, 8, 7, 6]), { base_dir: join(persist_vfs.mount_point, "store") })
+    assert.strictEqual(auto_res.id.length, 64)
+    assert.deepStrictEqual(Array.from(storage_read(auto_res.id, { base_dir: join(persist_vfs.mount_point, "store") })), [9, 8, 7, 6])
+    assert.strictEqual(storage_delete("vol_manifest_01", { base_dir: join(persist_vfs.mount_point, "store") }), true)
+    assert.strictEqual(io.has("vol_manifest_01"), false)
+
+    // Append-only DCMF manifest frames on physical temp path (appendFileSync)
+    var frame_file= join(tmpdir(), `libcd_frames_${process.pid}_${Date.now()}.bin`)
+    try {
+      io.append_frame(frame_file, { seq: 1, op: "SCAN_START" }, { flags: 0x01 })
+      io.append_frame(frame_file, { seq: 2, op: "SCAN_END" }, { flags: 0x02 })
+      var frames= io.read_frames(frame_file, { json: true })
+      assert.strictEqual(frames.length, 2)
+      assert.strictEqual(frames[0].flags, 0x01)
+      assert.deepStrictEqual(frames[0].payload, { seq: 1, op: "SCAN_START" })
+      assert.deepStrictEqual(frames[1].payload, { seq: 2, op: "SCAN_END" })
+    } finally {
+      if (existsSync(frame_file)) rmSync(frame_file, { force: true })
+    }
+  } finally {
+    vfs_unmount(persist_vfs)
   }
 })
 

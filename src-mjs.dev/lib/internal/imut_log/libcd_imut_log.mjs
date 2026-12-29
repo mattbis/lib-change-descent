@@ -56,6 +56,14 @@ export const post= (entry) => {
 }
 
 /**
+ * Configure a persistent binary frame target path on the imut_log worker (`libcd_storage_io`).
+ * @param {string|null} file_path
+ */
+export const set_target= (file_path) => {
+    get_worker().postMessage({ type: 'SET_TARGET', path: file_path })
+}
+
+/**
  * Signal the worker to drain and flush immediately.
  * Call from libcd_lifecycle abort() / stop().
  */
