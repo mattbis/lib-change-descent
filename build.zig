@@ -49,7 +49,7 @@ pub fn build(b: *std.Build) void {
 
     // Unit test suite
     const test_mod = b.createModule(.{
-        .root_source_file = b.path("src-zig.testing/test_all.zig"),
+        .root_source_file = b.path("test/src-zig.dev/test_all.zig"),
         .target = target,
         .optimize = optimize,
     });

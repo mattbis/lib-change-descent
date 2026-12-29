@@ -12,7 +12,12 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --experimental-vfs --no-warnings --test src-mjs.dev/lib/test/libcd_self_check.0.mjs test/src-mjs.dev/test_emulation_suite.mjs test/src-mjs.dev/test_promote_changeset.mjs test/src-mjs.main/test_main_smoke.mjs",
+    "test:dev": "node --experimental-vfs --no-warnings --test test/src-mjs.dev/test_emulation_suite.mjs test/src-mjs.dev/test_promote_changeset.mjs",
+    "test:main": "node --experimental-vfs --no-warnings --test test/src-mjs.main/test_main_smoke.mjs",
+    "test:emulate": "node --experimental-vfs --no-warnings --test test/src-mjs.dev/test_emulation_suite.mjs",
+    "test:zig": "zig build test",
+    "promote": "node --experimental-vfs --no-warnings local/maintainer/libcd_promote.mjs",
     "lint": "eslint src-mjs.dev",
     "format": "prettier --write .",
     "dev": "node --experimental-vfs --no-warnings --watch src-mjs.dev/main/libcd_main.mjs",

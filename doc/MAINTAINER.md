@@ -65,7 +65,22 @@ node local/tool/libcd_guard.mjs --generate-secret
 > [!IMPORTANT]
 > **Out-of-Band Setup:** Import the hex key stored in `local/.secret` into an offline authenticator app (Google Authenticator, Bitwarden, YubiKey) so challenge PINs stay independent of the local machine.
 
-### B. Authorizing Code Promotion (`dev` $\rightarrow$ `main`)
+### B. Authorizing & Promoting Changesets (`dev` $\rightarrow$ `main`)
+
+Use the maintainer promotion CLI (`local/maintainer/libcd_promote.mjs` + `local/maintainer/libcd_changeset.mjs`), which checks 2p import dependencies, optionally runs pre/post battle tests (`--verify`), and gates writes behind `libcd_guard.mjs`:
+
+```powershell
+# Inspect pending changeset between .dev and .main
+npm run promote -- --list --lang all
+
+# Dry-run selection and 2p dependency check
+npm run promote -- --files lib/arg/libcd_arg.mjs,config/libcd_constants.mjs --dry-run
+
+# Verify under CPU/disk/quantity emulation and promote with PIN
+npm run promote -- --files lib/arg/libcd_arg.mjs --verify --pin 208114
+```
+
+You can also invoke `libcd_guard.mjs` directly to verify a PIN:
 
 ```powershell
 node local/tool/libcd_guard.mjs --pin 208114

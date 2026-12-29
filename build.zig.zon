@@ -5,7 +5,8 @@
     .paths = .{
         "src-zig.dev",
         "src-zig.main",
-        "src-zig.testing",
+        "test/src-zig.dev",
+        "test/src-zig.main",
         "build.zig",
         "build.zig.zon",
     },

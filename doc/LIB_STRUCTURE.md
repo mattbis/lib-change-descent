@@ -35,15 +35,18 @@ lib-change-descent/
 ├── src-zig.dev/                           # Active development (Zig)
 ├── src-mjs.main/                          # Production channel (MJS) — guard-gated
 ├── src-zig.main/                          # Production channel (Zig) — guard-gated
-├── src-mjs.testing/                       # Testing channel (MJS)
-└── src-zig.testing/                       # Testing channel (Zig)
+└── test/                                  # Verification & emulation suites against .dev and .main
+    ├── src-mjs.dev/                       # Load/CPU/disk/quantity emulation & dev tests
+    ├── src-mjs.main/                      # Smoke checks for promoted MJS modules
+    ├── src-zig.dev/                       # Zig unit tests (`test_all.zig`)
+    └── src-zig.main/                      # Promoted Zig channel checks
 ```
 
-### Channel Rules (`.dev` / `.main` / `.testing`)
+### Channel Rules (`.dev` / `.main` & `test/`)
 
 - **`src-mjs.dev` / `src-zig.dev`:** Active development, prototypes, and fast iteration.
-- **`src-mjs.main` / `src-zig.main`:** Stable, hardened, production-ready modules. Direct commits to `main` or `.main` / `.testing` channels are **forbidden** outside the guarded promotion workflow (`doc/MAINTAINER.md`).
-- **`src-mjs.testing` / `src-zig.testing`:** Dedicated verification harnesses, behavioral tests, and invariant check suites.
+- **`src-mjs.main` / `src-zig.main`:** Stable, hardened, production-ready modules. Direct commits to `main` or `.main` channels are **forbidden** outside the guarded maintainer promotion workflow (`local/maintainer/libcd_promote.mjs` — see [doc/MAINTAINER.md](MAINTAINER.md)).
+- **`test/`:** Dedicated verification harnesses, CPU/disk/quantity emulation suites, and behavioral tests targeting `.dev` and `.main` for each language.
 - Keep language concerns separated across `mjs` and `zig` channels.
 
 ---
