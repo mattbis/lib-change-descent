@@ -41,9 +41,6 @@ pub fn build(b: *std.Build) void {
     // Run command step
     const run_cmd = b.addRunArtifact(exe);
     run_cmd.step.dependOn(b.getInstallStep());
-    if (b.args) |args| {
-        run_cmd.addArgs(args);
-    }
     const run_step = b.step("run", "Run the libcd-journal executable");
     run_step.dependOn(&run_cmd.step);
 

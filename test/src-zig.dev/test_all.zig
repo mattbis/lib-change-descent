@@ -36,5 +36,26 @@ test "streamUsnJournal interface verification on non-existent volume returns cle
 
     // Invoking on an invalid volume or non-admin context should fail cleanly
     const res = journal.streamUsnJournal("INVALID_VOL_999:\\", &writer);
-    try testing.expect(res == error.AccessDenied or res == error.FileNotFound or res == error.NameTooLong or res == error.Unexpected or res == error.InvalidHandle or res == error.InvalidCharacter or res == error.InvalidUtf8);
+    try testing.expect(res == error.AccessDenied or res == error.FileNotFound or res == error.NameTooLong or res == error.Unexpected or res == error.InvalidHandle or res == error.InvalidCharacter or res == error.InvalidUtf8 or res == error.UnsupportedPlatform);
+}
+
+test "writeEventPacket emits 32-byte 0xCDCD header followed by UTF-8 name" {
+    var out_buf: [64]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&out_buf);
+    try journal.writeEventPacket(&writer, @intFromEnum(journal.EventAction.create), "hello.txt", 10, 2, 1700000000000);
+    const written = writer.buffered();
+    try testing.expectEqual(@as(usize, 32 + 9), written.len);
+    try testing.expectEqual(@as(u8, 0xCD), written[0]);
+    try testing.expectEqual(@as(u8, 0xCD), written[1]);
+    try testing.expectEqualStrings("hello.txt", written[32..]);
+}
+
+test "streamJournal rejects mismatched platform backend with UnsupportedPlatform" {
+    var dummy_buf: [64]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&dummy_buf);
+    if (@import("builtin").os.tag == .windows) {
+        try testing.expectError(error.UnsupportedPlatform, journal.streamJournal("/", &writer, .{ .backend = .nix_fanotify }));
+    } else if (@import("builtin").os.tag == .linux) {
+        try testing.expectError(error.UnsupportedPlatform, journal.streamJournal("C:", &writer, .{ .backend = .win_usn }));
+    }
 }

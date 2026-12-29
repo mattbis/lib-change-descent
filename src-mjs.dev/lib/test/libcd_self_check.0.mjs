@@ -42,6 +42,14 @@ import { run_self_check, run_pre_op_check } from "../internal/self_check/libcd_s
 import { assert_db_file, assert_db_connection } from "../internal/self_check/libcd_assert_db.mjs"
 import { sqlite_native_is_available } from "../storage/db/sqlite/libcd_sqlite_native.mjs"
 import {
+  os_journal_build_args,
+  os_journal_parse_buffer,
+  os_journal_resolve_binary,
+  os_journal_stream,
+  JOURNAL_ACTION,
+  JOURNAL_BACKEND
+} from "../os/libcd_os_journal.mjs"
+import {
   db_select_driver,
   db_register_driver,
   db_validate_driver,
@@ -1449,6 +1457,59 @@ test("libcd_db_interface: driver validation, sqlite default selection, and custo
   }
   db_register_driver("custom_mem", mock_pg)
   assert.strictEqual(db_select_driver("custom_mem"), mock_pg)
+})
+
+test("libcd_os_journal: win/nix options, sliding-window 0xCDCD parser, and Zig binary stream", async () => {
+  var win_args= os_journal_build_args("C:", { backend: JOURNAL_BACKEND.WIN, follow: false, start_usn: 1234, poll_ms: 100 })
+  assert.deepStrictEqual(win_args, ["C:", "--backend=win", "--no-follow", "--start-usn=1234", "--poll-ms=100"])
+
+  var nix_args= os_journal_build_args("/mnt/data", { backend: JOURNAL_BACKEND.NIX })
+  assert.deepStrictEqual(nix_args, ["/mnt/data", "--backend=nix"])
+
+  assert.throws(() => os_journal_build_args("C:", { backend: "beos" }), /Invalid backend/)
+
+  // Sliding-window binary parser with split chunks
+  var pkt= new Uint8Array(32 + 4)
+  var dv= new DataView(pkt.buffer)
+  dv.setUint16(0, 0xCDCD, true)
+  dv.setUint16(2, JOURNAL_ACTION.CREATE | JOURNAL_ACTION.MODIFY, true)
+  dv.setUint32(4, 4, true)
+  dv.setBigUint64(8, 99n, true)
+  dv.setBigUint64(16, 1n, true)
+  dv.setBigUint64(24, 1700000000000n, true)
+  pkt.set(new TextEncoder().encode("a.js"), 32)
+
+  var parsed_events= []
+  var tail= os_journal_parse_buffer(pkt.subarray(0, 20), (n, m) => parsed_events.push({ n, m }))
+  assert.strictEqual(parsed_events.length, 0)
+  assert.strictEqual(tail.byteLength, 20)
+
+  var combined= new Uint8Array(tail.byteLength + (pkt.byteLength - 20))
+  combined.set(tail, 0)
+  combined.set(pkt.subarray(20), tail.byteLength)
+  tail= os_journal_parse_buffer(combined, (n, m) => parsed_events.push({ n, m }))
+  assert.strictEqual(tail.byteLength, 0)
+  assert.strictEqual(parsed_events.length, 1)
+  assert.strictEqual(parsed_events[0].m.action_mask, JOURNAL_ACTION.CREATE | JOURNAL_ACTION.MODIFY)
+  assert.strictEqual(parsed_events[0].m.file_id, 99n)
+  assert.strictEqual(Buffer.from(parsed_events[0].n).toString("utf8"), "a.js")
+
+  // End-to-end Zig binary test packet if compiled
+  var bin= os_journal_resolve_binary()
+  assert.ok(bin, "libcd-journal binary resolved after zig build")
+  var streamed= []
+  await new Promise((resolve_p, reject_p) => {
+    var child= os_journal_stream("", (name_u8, meta) => {
+      streamed.push({ name: Buffer.from(name_u8).toString("utf8"), meta: meta })
+    }, { emit_test_packet: true, on_error: reject_p })
+    child.on("close", (code) => {
+      if (code !== 0) reject_p(new Error("zig exit code " + code))
+      else resolve_p()
+    })
+  })
+  assert.strictEqual(streamed.length, 1)
+  assert.strictEqual(streamed[0].name, "test_node.txt")
+  assert.strictEqual(streamed[0].meta.file_id, 0x1122334455667788n)
 })
 
 
