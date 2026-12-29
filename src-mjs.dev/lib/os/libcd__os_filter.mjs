@@ -92,7 +92,11 @@ export function os_filter_init(force= false) {
     var defaults= _is_win ? WIN_FILTERS : (process.platform === 'darwin' ? OSX_FILTERS : NIX_FILTERS)
     os_filter_load_layer(FILTER_PRECEDENCE.LIB_DEFAULT, defaults)
 
-    if (_is_win && RELEASE_FILTERS.win) os_filter_load_layer(FILTER_PRECEDENCE.ETC_DEFAULT, RELEASE_FILTERS.win)
+    if (_is_win && RELEASE_FILTERS.win) {
+        os_filter_load_layer(FILTER_PRECEDENCE.ETC_DEFAULT, RELEASE_FILTERS.win)
+    } else if (!_is_win && process.platform !== 'darwin' && RELEASE_FILTERS.nix) {
+        os_filter_load_layer(FILTER_PRECEDENCE.ETC_DEFAULT, RELEASE_FILTERS.nix)
+    }
     if (RELEASE_FILTERS.common) os_filter_load_layer(FILTER_PRECEDENCE.ETC_DEFAULT, RELEASE_FILTERS.common)
 
     _initialized = true

@@ -641,7 +641,18 @@ test("libcd__os_filter & libcd_os_fs: formal filter precedence hierarchies, fast
 
     var user_doc = os_filter_check("C:\\Users\\matt\\Documents\\project_notes.md")
     assert.strictEqual(user_doc.blocked, false, "User documents are not blocked by default filters")
+  } else if (process.platform !== "darwin") {
+    var nix_cache = os_filter_check("/home/matt/.cache/mesa_shader_cache/index")
+    assert.strictEqual(nix_cache.blocked, true, "Release filter blocks Linux .cache")
+    assert.strictEqual(nix_cache.level, FILTER_PRECEDENCE.ETC_DEFAULT, "Blocked at ETC_DEFAULT level 1")
+
+    var nix_user_doc = os_filter_check("/home/matt/Documents/project_notes.md")
+    assert.strictEqual(nix_user_doc.blocked, false, "Linux user documents are not blocked by default filters")
   }
+
+  var common_swp = os_filter_check("notes.swp")
+  assert.strictEqual(common_swp.blocked, true, "Common release filter blocks editor .swp files")
+  assert.strictEqual(common_swp.level, FILTER_PRECEDENCE.ETC_DEFAULT, "Blocked at ETC_DEFAULT level 1")
 
   // 2. Verify dynamic custom filter addition at APP_DYNAMIC (level 2) and ETC_DEFAULT (level 1)
   os_filter_add(FILTER_PRECEDENCE.APP_DYNAMIC, "extensions", ".secret_ext")

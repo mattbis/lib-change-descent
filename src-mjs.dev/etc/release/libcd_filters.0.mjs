@@ -96,7 +96,68 @@ export const RELEASE_FILTERS= Object.freeze({
             '.hdmp',
             '.pf',
             '.blf',
-            '.regtrans-ms',
+            '.regtrans-ms'
+        ])
+    }),
+    nix: Object.freeze({
+        path_prefixes: Object.freeze([
+            // Linux OS package-manager, journal, spool & container runtime churn
+            '/var/cache',
+            '/var/tmp',
+            '/var/log',
+            '/var/spool',
+            '/var/lib/apt',
+            '/var/lib/dpkg',
+            '/var/lib/rpm',
+            '/var/lib/pacman',
+            '/var/lib/systemd',
+            '/var/lib/docker',
+            '/var/lib/containerd',
+            '/var/lib/snapd',
+            '/var/lib/flatpak',
+            '/snap',
+            '/boot',
+
+            // Userspace XDG caches, desktop indexers, browser profiles & package caches
+            '.cache',
+            '.thumbnails',
+            '.nv',
+            '.local/share/Trash',
+            '.local/share/gvfs-metadata',
+            '.local/share/tracker',
+            '.local/share/baloo',
+            '.config/google-chrome',
+            '.config/chromium',
+            '.config/BraveSoftware',
+            '.mozilla/firefox',
+            '.npm/_cacache',
+            '.npm/_logs',
+            '.yarn/cache',
+            '.pnpm-store'
+        ]),
+        filenames: Object.freeze([
+            '.zsh_history',
+            '.python_history',
+            '.wget-hsts',
+            '.xsession-errors',
+            '.Xauthority',
+            '.ICEauthority',
+            'recently-used.xbel',
+            'core'
+        ]),
+        extensions: Object.freeze([
+            '.journal',
+            '.journal~',
+            '.core'
+        ])
+    }),
+    common: Object.freeze({
+        path_prefixes: Object.freeze([
+            '.git\\objects',
+            '.git/objects'
+        ]),
+        filenames: Object.freeze([]),
+        extensions: Object.freeze([
             '.crdownload',
             '.part',
             '.partial',
@@ -107,13 +168,5 @@ export const RELEASE_FILTERS= Object.freeze({
             '.sqlite-wal',
             '.sqlite-shm'
         ])
-    }),
-    common: Object.freeze({
-        path_prefixes: Object.freeze([
-            '.git\\objects',
-            '.git/objects'
-        ]),
-        filenames: Object.freeze([]),
-        extensions: Object.freeze([])
     })
 })
