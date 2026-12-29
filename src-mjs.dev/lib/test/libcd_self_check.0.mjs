@@ -39,6 +39,20 @@ import {
 } from "../storage/libcd_storage_io.mjs"
 import { tmpdir } from "node:os"
 import { run_self_check, run_pre_op_check } from "../internal/self_check/libcd_self_check.mjs"
+import { assert_db_file, assert_db_connection } from "../internal/self_check/libcd_assert_db.mjs"
+import { sqlite_native_is_available } from "../storage/db/sqlite/libcd_sqlite_native.mjs"
+import {
+  sqlite_connect,
+  sqlite_disconnect,
+  sqlite_is_open,
+  sqlite_prepare,
+  sqlite_transaction,
+  sqlite_save_session,
+  sqlite_get_session,
+  sqlite_upsert_disk_node,
+  sqlite_get_disk_nodes,
+  sqlite_driver
+} from "../storage/db/sqlite/libcd_sqlite-driver.mjs"
 import {
   node_create_accessor,
   node_accessor,
@@ -1276,6 +1290,96 @@ test("libcd_worker_mutex & DiskWorkerClient/Runtime: non-blocking UI mutex, stal
   worker_ctrl_flag_clear(control_buffer, CTRL_FLAG.ABORT, CTRL_SLOT.DB)
   worker_ctrl_flag_set(control_buffer, CTRL_FLAG.DIRTY, CTRL_SLOT.DB)
   assert.strictEqual(worker_mutex_status(control_buffer, CTRL_SLOT.DB).flags & CTRL_FLAG.DIRTY, CTRL_FLAG.DIRTY)
+})
+
+test("libcd_sqlite: built-in node:sqlite driver, schema, BLOBs, transactions, and assert_db", () => {
+  assert.strictEqual(sqlite_native_is_available(), true)
+
+  // 1. In-memory DB via functional primitives + schema init
+  var mem_db= sqlite_connect(":memory:", { init_schema: true })
+  assert.strictEqual(sqlite_is_open(mem_db), true)
+  assert.strictEqual(assert_db_connection(mem_db), true)
+  assert.strictEqual(run_self_check({ db_path: ":memory:", db: mem_db }), undefined)
+
+  sqlite_save_session(mem_db, {
+    id: "sess-1",
+    path_root: "C:\\data",
+    status: "running",
+    node_count: 2,
+    last_path: "C:\\data\\sub"
+  })
+
+  var sess= sqlite_get_session(mem_db, "sess-1")
+  assert.strictEqual(sess.id, "sess-1")
+  assert.strictEqual(sess.status, "running")
+  assert.strictEqual(sess.node_count, 2)
+  assert.strictEqual(Object.getPrototypeOf(sess), null)
+
+  // 2. Persist Merkle nodes in reverse order, verify ascending node_id + Uint8Array BLOB round-trip
+  var hash_b= new Uint8Array([0xde, 0xad, 0xbe, 0xef])
+  var hash_a= new Uint8Array([0xca, 0xfe, 0xba, 0xbe])
+
+  sqlite_transaction(mem_db, (tx_db) => {
+    sqlite_upsert_disk_node(tx_db, {
+      session_id: "sess-1",
+      node_id: 20,
+      parent_id: 1,
+      name_offset: 64,
+      hash: hash_b,
+      flags: 3,
+      mtime: 1700000002
+    })
+    sqlite_upsert_disk_node(tx_db, {
+      session_id: "sess-1",
+      node_id: 10,
+      parent_id: 1,
+      name_offset: 32,
+      hash: hash_a,
+      flags: 1,
+      mtime: 1700000001
+    })
+  })
+
+  var nodes= sqlite_get_disk_nodes(mem_db, "sess-1")
+  assert.strictEqual(nodes.length, 2)
+  assert.strictEqual(nodes[0].node_id, 10)
+  assert.strictEqual(nodes[1].node_id, 20)
+  assert.deepStrictEqual(Array.from(nodes[0].hash), Array.from(hash_a))
+  assert.deepStrictEqual(Array.from(nodes[1].hash), Array.from(hash_b))
+
+  // 3. Transaction rollback on error
+  assert.throws(() => {
+    sqlite_transaction(mem_db, (tx_db) => {
+      sqlite_save_session(tx_db, { id: "sess-rollback", path_root: "X:\\", status: "running" })
+      throw new Error("abort_tx")
+    })
+  }, /abort_tx/)
+  assert.strictEqual(sqlite_get_session(mem_db, "sess-rollback"), undefined)
+
+  // 4. Prepared statement + Dual Surface sqlite_driver on disk-backed file + assert_db_file
+  var db_file= join(tmpdir(), `libcd_sqlite_test_${process.pid}_${Date.now()}.sqlite`)
+  try {
+    var file_db= sqlite_driver.connect(db_file, { init_schema: true })
+    assert.strictEqual(assert_db_file(db_file), true)
+    assert.strictEqual(assert_db_connection(file_db), true)
+
+    var ins_stmt= sqlite_prepare(file_db, "INSERT INTO sessions (id, path_root, status, node_count, last_path) VALUES (?, ?, ?, ?, ?)")
+    sqlite_driver.run(file_db, ins_stmt, "sess-disk", "D:\\", "completed", 42, "D:\\end")
+    var row= sqlite_driver.get(file_db, "SELECT id, node_count FROM sessions WHERE id = ?", "sess-disk")
+    assert.strictEqual(row.id, "sess-disk")
+    assert.strictEqual(row.node_count, 42)
+
+    var disc= sqlite_driver.disconnect(file_db)
+    assert.strictEqual(disc.closed, true)
+    assert.strictEqual(sqlite_is_open(file_db), false)
+  } finally {
+    rmSync(db_file, { force: true })
+    rmSync(db_file + "-wal", { force: true })
+    rmSync(db_file + "-shm", { force: true })
+  }
+
+  sqlite_disconnect(mem_db)
+  assert.strictEqual(sqlite_is_open(mem_db), false)
 })
 
 

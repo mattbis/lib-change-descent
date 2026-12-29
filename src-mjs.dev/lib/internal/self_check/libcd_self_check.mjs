@@ -30,8 +30,8 @@ export {
 export function run_self_check(ctx) {
     // TODO (matt): gate each check behind the appropriate build / severity flag
 
-    assert_db_file()
-    assert_db_connection()
+    assert_db_file(ctx?.db_path)
+    assert_db_connection(ctx?.db)
     assert_storage()
     assert_disk_vol_id()
     assert_polling_disk_vol_ids()
@@ -47,7 +47,7 @@ export function run_self_check(ctx) {
  * @param {Object} ctx
  */
 export function run_pre_op_check(ctx) {
-    assert_db_connection()
+    assert_db_connection(ctx?.db)
     assert_storage()
     assert_disk_vol_id()
 }
