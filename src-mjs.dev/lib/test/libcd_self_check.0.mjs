@@ -62,6 +62,8 @@ import {
   node_pool_cursor,
   NODE_STRIDE
 } from "../node/libcd_struct_offset_manager.0.mjs"
+import { AbstractNode } from "../node/libcd_AbstractNode.mjs"
+import { Node, NODE_FLAG } from "../node/libcd_Node.mjs"
 import {
   stringheap_create,
   stringheap_intern_bytes,
@@ -1001,6 +1003,19 @@ test("libcd_struct_offset_manager: multi-page node_pool, node_accessor routing, 
 
   // Verify single-page compatibility with verify_string_heap on page 0 (4 nodes)
   assert.strictEqual(verify_string_heap(pool.pages[0], heap.sab, 4), true)
+
+  // Verify AbstractNode / Node flyweight cursor over pool.accessor
+  var cursor= new Node(pool.accessor, 0)
+  assert.strictEqual(cursor instanceof AbstractNode, true)
+  assert.strictEqual(cursor.is_dir(), true)
+  assert.strictEqual(cursor.is_dirty(), false)
+  cursor.mark_dirty()
+  assert.strictEqual(cursor.is_dirty(), true)
+  cursor.bind(9)
+  assert.strictEqual(cursor.id(), 9)
+  assert.strictEqual(cursor.size(), 9 * 512.25)
+  assert.strictEqual(cursor.parent(), 8)
+  assert.strictEqual(cursor.has_flag(NODE_FLAG.SYMLINK), true)
 })
 
 test("libcd_constants: versioned constants registry, frozen v0 table, and null-prototype override resolution", () => {
