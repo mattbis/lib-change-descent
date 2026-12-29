@@ -20,8 +20,42 @@ import { basename, extname } from 'node:path'
 import { WIN_FILTERS } from './win/libcd_filter.0.mjs'
 import { NIX_FILTERS } from './nix/libcd_filter.0.mjs'
 import { OSX_FILTERS } from './osx/libcd_filter.0.mjs'
+import { RELEASE_FILTERS } from '../../etc/release/libcd_filters.0.mjs'
 import { post } from '../internal/imut_log/libcd_imut_log.mjs'
 import { make_entry } from '../internal/imut_log/libcd_imut_log_entry.mjs'
+
+var _is_win= process.platform === 'win32'
+
+function os_filter_norm_rule(type, value) {
+    if (type === 'extensions') return value.toLowerCase()
+    if (_is_win) {
+        return type === 'path_prefixes'
+            ? value.replace(/\//g, '\\').toLowerCase()
+            : value.toLowerCase()
+    }
+    return value
+}
+
+function os_filter_load_layer(level, rules) {
+    if (!rules) return
+    var layer= _filter_layers[level]
+    var i= 0
+    if (rules.path_prefixes) {
+        for (i= 0; i < rules.path_prefixes.length; i++) {
+            layer.path_prefixes.add(os_filter_norm_rule('path_prefixes', rules.path_prefixes[i]))
+        }
+    }
+    if (rules.filenames) {
+        for (i= 0; i < rules.filenames.length; i++) {
+            layer.filenames.add(os_filter_norm_rule('filenames', rules.filenames[i]))
+        }
+    }
+    if (rules.extensions) {
+        for (i= 0; i < rules.extensions.length; i++) {
+            layer.extensions.add(os_filter_norm_rule('extensions', rules.extensions[i]))
+        }
+    }
+}
 
 export const FILTER_PRECEDENCE= Object.freeze({
     LIB_DEFAULT: 0,
@@ -44,32 +78,23 @@ var _skip_metrics= {
 var _initialized= false
 
 /**
- * initializes Layer 0 (`LIB_DEFAULT`) based on `process.platform`.
+ * initializes Layer 0 (`LIB_DEFAULT`) and Layer 1 (`ETC_DEFAULT`) based on `process.platform`.
  */
 export function os_filter_init(force= false) {
     if (_initialized && !force) return
     _filter_layers[0].path_prefixes.clear()
     _filter_layers[0].filenames.clear()
     _filter_layers[0].extensions.clear()
+    _filter_layers[1].path_prefixes.clear()
+    _filter_layers[1].filenames.clear()
+    _filter_layers[1].extensions.clear()
 
-    var defaults= process.platform === 'win32' ? WIN_FILTERS : (process.platform === 'darwin' ? OSX_FILTERS : NIX_FILTERS)
-    
-    var i= 0
-    if (defaults.path_prefixes) {
-        for (i= 0; i < defaults.path_prefixes.length; i++) {
-            _filter_layers[0].path_prefixes.add(defaults.path_prefixes[i])
-        }
-    }
-    if (defaults.filenames) {
-        for (i= 0; i < defaults.filenames.length; i++) {
-            _filter_layers[0].filenames.add(defaults.filenames[i])
-        }
-    }
-    if (defaults.extensions) {
-        for (i= 0; i < defaults.extensions.length; i++) {
-            _filter_layers[0].extensions.add(defaults.extensions[i].toLowerCase())
-        }
-    }
+    var defaults= _is_win ? WIN_FILTERS : (process.platform === 'darwin' ? OSX_FILTERS : NIX_FILTERS)
+    os_filter_load_layer(FILTER_PRECEDENCE.LIB_DEFAULT, defaults)
+
+    if (_is_win && RELEASE_FILTERS.win) os_filter_load_layer(FILTER_PRECEDENCE.ETC_DEFAULT, RELEASE_FILTERS.win)
+    if (RELEASE_FILTERS.common) os_filter_load_layer(FILTER_PRECEDENCE.ETC_DEFAULT, RELEASE_FILTERS.common)
+
     _initialized = true
 }
 
@@ -80,7 +105,7 @@ export function os_filter_init(force= false) {
 export function os_filter_add(level, type, value) {
     if (level < 0 || level > 2) throw new Error('[OS_FILTER] Invalid precedence level: ' + level)
     if (!_filter_layers[level][type]) throw new Error('[OS_FILTER] Invalid filter type: ' + type)
-    _filter_layers[level][type].add(type === 'extensions' ? value.toLowerCase() : value)
+    _filter_layers[level][type].add(os_filter_norm_rule(type, value))
 }
 
 /**
@@ -88,7 +113,7 @@ export function os_filter_add(level, type, value) {
  */
 export function os_filter_remove(level, type, value) {
     if (level >= 0 && level <= 2 && _filter_layers[level][type]) {
-        _filter_layers[level][type].delete(type === 'extensions' ? value.toLowerCase() : value)
+        _filter_layers[level][type].delete(os_filter_norm_rule(type, value))
     }
 }
 
@@ -138,8 +163,9 @@ export function os_filter_check(filepath) {
     if (!_initialized) os_filter_init()
     if (!filepath || typeof filepath !== 'string') return { blocked: true, level: 0, type: 'invalid', reason: 'null_path' }
 
-    var filename= basename(filepath)
-    var ext= extname(filepath).toLowerCase()
+    var norm_path= _is_win ? filepath.replace(/\//g, '\\').toLowerCase() : filepath
+    var filename= _is_win ? basename(norm_path) : basename(filepath)
+    var ext= extname(filename).toLowerCase()
 
     // evaluate in precedence hierarchy: level 2 (`APP_DYNAMIC`), then 1 (`ETC_DEFAULT`), then 0 (`LIB_DEFAULT`)
     for (var level= 2; level >= 0; level--) {
@@ -159,7 +185,7 @@ export function os_filter_check(filepath) {
 
         // check path prefixes (substring/prefix check across known forbidden patterns)
         for (var prefix of layer.path_prefixes) {
-            if (filepath.includes(prefix)) {
+            if (norm_path.includes(prefix)) {
                 os_filter_record_skip(filepath, level, 'path_prefixes', prefix)
                 return { blocked: true, level: level, type: 'path_prefixes', reason: prefix }
             }

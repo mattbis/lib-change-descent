@@ -625,6 +625,22 @@ test("libcd__os_filter & libcd_os_fs: formal filter precedence hierarchies, fast
   if (process.platform === "win32") {
     assert.strictEqual(win_check.blocked, true, "Windows default filter blocks pagefile.sys")
     assert.strictEqual(win_check.level, FILTER_PRECEDENCE.LIB_DEFAULT, "Blocked at LIB_DEFAULT level 0")
+
+    // 1b. Verify Layer 1 (ETC_DEFAULT from etc/release/libcd_filters.0.mjs) blocks OS/userspace noise
+    var winsxs_check = os_filter_check("c:/windows/winsxs/manifest.xml")
+    assert.strictEqual(winsxs_check.blocked, true, "Release filter blocks Windows\\WinSxS case-insensitively")
+    assert.strictEqual(winsxs_check.level, FILTER_PRECEDENCE.ETC_DEFAULT, "Blocked at ETC_DEFAULT level 1")
+
+    var appdata_check = os_filter_check("C:\\Users\\matt\\AppData\\Local\\Temp\\junk.dat")
+    assert.strictEqual(appdata_check.blocked, true, "Release filter blocks AppData\\Local\\Temp")
+    assert.strictEqual(appdata_check.level, FILTER_PRECEDENCE.ETC_DEFAULT, "Blocked at ETC_DEFAULT level 1")
+
+    var etl_check = os_filter_check("C:\\Users\\matt\\trace.ETL")
+    assert.strictEqual(etl_check.blocked, true, "Release filter blocks .etl trace files")
+    assert.strictEqual(etl_check.level, FILTER_PRECEDENCE.ETC_DEFAULT, "Blocked at ETC_DEFAULT level 1")
+
+    var user_doc = os_filter_check("C:\\Users\\matt\\Documents\\project_notes.md")
+    assert.strictEqual(user_doc.blocked, false, "User documents are not blocked by default filters")
   }
 
   // 2. Verify dynamic custom filter addition at APP_DYNAMIC (level 2) and ETC_DEFAULT (level 1)
