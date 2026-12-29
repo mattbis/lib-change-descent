@@ -99,6 +99,7 @@ Preserved maintainer notes and architectural issues to resolve as development co
 - **Abrupt Termination & Smaller Footprint:** Harden against abrupt process termination, trim overall footprint/bundle size, shrink release signing keys, and review how `guard` is protected.
 - **Module Scope vs. Session Scope:** Move remaining module-scoped state into explicit `session` / `ctx` scopes so parallel sessions never collide.
 - **Git Hooks & Channel Locks:** Enforce hooks preventing direct commits to `main` or `src-*.main` / `src-*.testing` without being on the proper branch and passing release checks.
+- **Zero-Dependency PostgreSQL (`pg`) Implementor Sub-Project:** Build a standalone zero-dependency PostgreSQL wire-protocol driver in the future, pluggable into `libcd_db_interface.mjs` via `db_register_driver('pg', driver)` without adding `node_modules` bloat to the core library.
 
 ---
 

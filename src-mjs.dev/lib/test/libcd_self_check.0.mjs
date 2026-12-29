@@ -42,6 +42,12 @@ import { run_self_check, run_pre_op_check } from "../internal/self_check/libcd_s
 import { assert_db_file, assert_db_connection } from "../internal/self_check/libcd_assert_db.mjs"
 import { sqlite_native_is_available } from "../storage/db/sqlite/libcd_sqlite_native.mjs"
 import {
+  db_select_driver,
+  db_register_driver,
+  db_validate_driver,
+  db_list_drivers
+} from "../storage/db/libcd_db_interface.mjs"
+import {
   sqlite_connect,
   sqlite_disconnect,
   sqlite_is_open,
@@ -1422,6 +1428,27 @@ test("libcd_sqlite: built-in node:sqlite driver, schema, BLOBs, transactions, an
 
   sqlite_disconnect(mem_db)
   assert.strictEqual(sqlite_is_open(mem_db), false)
+})
+
+test("libcd_db_interface: driver validation, sqlite default selection, and custom driver registration", () => {
+  assert.strictEqual(db_select_driver(), sqlite_driver)
+  assert.strictEqual(db_select_driver({ driver: "sqlite" }), sqlite_driver)
+  assert.strictEqual(db_list_drivers().includes("sqlite"), true)
+  assert.strictEqual(db_validate_driver(sqlite_driver), true)
+
+  assert.throws(() => db_select_driver("pg"), /not registered/)
+  assert.throws(() => db_validate_driver({ connect: () => ({}) }), /missing required method/)
+
+  var mock_pg= {
+    connect: () => ({ ok: true }),
+    disconnect: () => ({ closed: true }),
+    prepare: () => ({}),
+    run: () => ({}),
+    get: () => null,
+    all: () => []
+  }
+  db_register_driver("custom_mem", mock_pg)
+  assert.strictEqual(db_select_driver("custom_mem"), mock_pg)
 })
 
 
